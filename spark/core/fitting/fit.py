@@ -117,8 +117,8 @@ def convolved_exp_vectorized(t, t0, taus, w):
     
     sigma = w / (2 * np.sqrt(2 * np.log(2)))
     
-    tau_safe = np.maximum(taus, 1e-12)
-    sigma_safe = np.maximum(sigma, 1e-12)
+    tau_safe = np.maximum(taus, 1e-18)
+    sigma_safe = np.maximum(sigma, 1e-18)
     
     t_diff = t - t0
     
@@ -196,9 +196,10 @@ def get_sequential_populations(t, t0, w, taus):
                 for m in range(i + 1):
                     if m != j:
                         diff = k[m] - k[j]
-                        # Safety for degenerate rates (if two taus are too similar)
-                        if abs(diff) < 1e-12: 
-                            diff = 1e-12 if diff >= 0 else -1e-12
+                        # Safety for degenerate rates (scale-invariant across any time unit)
+                        tol_diff = 1e-12 * max(abs(k[m]), abs(k[j]), 1e-18)
+                        if abs(diff) < tol_diff: 
+                            diff = tol_diff if diff >= 0 else -tol_diff
                         denom *= diff
                 
                 # Add the term to the sum
@@ -436,7 +437,7 @@ def get_coherent_artifact(t, t0, w, mode='both'):
     """
     if t.ndim == 1: 
         t = t[:, np.newaxis]
-    sigma = max(w / (2 * np.sqrt(2 * np.log(2))), 1e-12)
+    sigma = max(w / (2 * np.sqrt(2 * np.log(2))), 1e-18)
     t_diff = t - t0
 
     irf    = np.exp(-0.5 * (t_diff / sigma)**2)
@@ -490,9 +491,9 @@ def convolved_stretched_exp_vectorized(t, t0, taus, betas, w):
         Matrix of shape (N_times, N_components) with each convolved stretched decay.
     """
     t_arr = np.asarray(t, dtype=float).ravel()
-    taus_arr = np.maximum(np.asarray(taus, dtype=float).ravel(), 1e-12)
+    taus_arr = np.maximum(np.asarray(taus, dtype=float).ravel(), 1e-18)
     betas_arr = np.clip(np.asarray(betas, dtype=float).ravel(), 0.05, 5.0)
-    sigma = max(w / (2.0 * np.sqrt(2.0 * np.log(2.0))), 1e-12)
+    sigma = max(w / (2.0 * np.sqrt(2.0 * np.log(2.0))), 1e-18)
 
     t_diff = t_arr[:, np.newaxis] - t0  # (N_t, 1)
     n_t = len(t_arr)

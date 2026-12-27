@@ -332,6 +332,87 @@ class DataImporterDialog(QDialog):
                 self.data_c = self.data_c.T.copy()
             self.accept()
 
+def read_ufs_file(path):
+    """
+    Reads an Ultrafast Systems binary `.ufs` file (Version2 / Version1).
+
+    Returns
+    -------
+    tuple
+        (data, WL, TD, metadata) where `data` has shape (len(WL), len(TD)) and
+        `metadata` is a dict containing version, axis labels/units, and file comments.
+    """
+    import struct
+
+    def _read_str(f):
+        raw_len = f.read(4)
+        if len(raw_len) < 4:
+            return ""
+        n = struct.unpack('>i', raw_len)[0]
+        if n <= 0:
+            return ""
+        return f.read(n).decode('utf-8', errors='replace')
+
+    def _read_arr(f):
+        n = struct.unpack('>i', f.read(4))[0]
+        return np.frombuffer(f.read(n * 8), dtype='>f8').astype(float).copy()
+
+    with open(path, 'rb') as f:
+        version = _read_str(f)
+        ax1_label = _read_str(f)
+        ax1_unit = _read_str(f)
+        ax1 = _read_arr(f)
+
+        ax2_label = _read_str(f)
+        ax2_unit = _read_str(f)
+        ax2 = _read_arr(f)
+
+        data_label = _read_str(f)
+        # Version2 includes a 4-byte data-type flag (0 = float64, 1 = float32) before (n_rows, n_cols)
+        pos_before = f.tell()
+        flag_or_rows = struct.unpack('>i', f.read(4))[0]
+        if flag_or_rows in (0, 1):
+            n_rows, n_cols = struct.unpack('>ii', f.read(8))
+            dtype = '>f4' if flag_or_rows == 1 else '>f8'
+            itemsize = 4 if flag_or_rows == 1 else 8
+        else:
+            f.seek(pos_before)
+            n_rows, n_cols = struct.unpack('>ii', f.read(8))
+            dtype = '>f8'
+            itemsize = 8
+
+        raw_data = np.frombuffer(f.read(n_rows * n_cols * itemsize), dtype=dtype)
+        data = raw_data.reshape((n_rows, n_cols)).astype(float).copy()
+        meta_text = _read_str(f).replace('\r', '\n').strip()
+
+    data = np.nan_to_num(data, nan=0.0, posinf=0.0, neginf=0.0)
+
+    # Ensure output is always oriented as (WL, TD)
+    if 'time' in ax1_label.lower() and 'time' not in ax2_label.lower():
+        WL, TD = ax2, ax1
+        wl_unit, time_unit = ax2_unit, ax1_unit
+        if data.shape == (len(TD), len(WL)):
+            data = data.T.copy()
+    else:
+        WL, TD = ax1, ax2
+        wl_unit, time_unit = ax1_unit, ax2_unit
+        if data.shape == (len(TD), len(WL)) and len(WL) != len(TD):
+            data = data.T.copy()
+
+    # Normalize unit strings to SPARK conventions
+    unit_map_wl = {'nm': 'nm', 'ev': 'eV', 'cm-1': 'cm⁻¹', 'cm^-1': 'cm⁻¹', 'cm⁻¹': 'cm⁻¹'}
+    unit_map_t = {'fs': 'fs', 'ps': 'ps', 'ns': 'ns', 'us': 'µs', 'µs': 'µs', 's': 's'}
+
+    metadata = {
+        'version': version,
+        'wl_unit': unit_map_wl.get(wl_unit.strip().lower(), 'nm'),
+        'time_unit': unit_map_t.get(time_unit.strip().lower(), 'ps'),
+        'data_label': data_label,
+        'comments': meta_text,
+    }
+    return data, WL, TD, metadata
+
+
 # ==========================================
 # UNIVERSAL LOADER LOGIC
 # ==========================================
@@ -339,25 +420,19 @@ def load_universal_file(filepath, parent_window=None):
     """
     Attempts to read a spectroscopy file automatically.
 
+    Supports Ultrafast Systems (.ufs), NumPy (.npy), and delimited text (.csv, .txt, .dat).
     If automatic parsing fails or format is unknown, launches a spreadsheet GUI
     for manual data assignment.
-
-    Parameters
-    ----------
-    filepath : str
-        Path to the data file.
-    parent_window : QWidget, optional
-        Parent widget for GUI dialogues. Defaults to None.
-
-    Returns
-    -------
-    tuple
-        (data_c, WL, TD) representing the data matrix, wavelengths, and 
-        time delays. Returns (None, None, None) if canceled or completely failed.
     """
     try:
+        lower_path = filepath.lower()
+        # 0. IF IT IS A .UFS (Ultrafast Systems binary)
+        if lower_path.endswith('.ufs'):
+            data_c, WL, TD, _ = read_ufs_file(filepath)
+            return data_c, WL, TD
+
         # 1. IF IT IS A .NPY
-        if filepath.endswith('.npy'):
+        if lower_path.endswith('.npy'):
             data = np.load(filepath, allow_pickle=True)
             if data.ndim == 0:
                 data_dict = data.item()
@@ -575,8 +650,11 @@ def load_data(auto_path=None, data_path=None, wl_path=None, td_path=None):
     """
     import os
 
-    # Attempt to load from a single combined CSV first
+    # Attempt to load from a single combined UFS or CSV first
     if auto_path is not None and os.path.isfile(auto_path):
+        if auto_path.lower().endswith('.ufs'):
+            data, WL, TD, _ = read_ufs_file(auto_path)
+            return data, WL, TD
         try:
             WL, TD, data = read_csv_file(auto_path)
             return data, WL, TD

@@ -63,8 +63,10 @@ def fit(dataset, build_c_func, ini, limi, lims, is_fixed, num_exp, use_nnls=Fals
         An object containing the optimized parameters, fit matrix, and residuals.
     """
     free_indices = np.where(~np.array(is_fixed))[0]
-    x0_free = ini[free_indices]
-    bounds = (limi[free_indices], lims[free_indices])
+    lb = np.asarray(limi[free_indices], dtype=float)
+    ub = np.asarray(lims[free_indices], dtype=float)
+    x0_free = np.clip(np.asarray(ini[free_indices], dtype=float), lb, ub)
+    bounds = (lb, ub)
     data_flat = dataset.data.T.flatten()
     iter_count = [0]
 
@@ -90,9 +92,9 @@ def fit(dataset, build_c_func, ini, limi, lims, is_fixed, num_exp, use_nnls=Fals
             
             for i in range(num_exp - 1):
                 if taus[i] >= taus[i+1]:
-                    # If they try to cross, we trigger the error by multiplying by 100,000
-                    # This forces the SciPy Jacobian to push the values back
-                    penalty[i] = (taus[i] - taus[i+1]) * 1e5
+                    # Scale-invariant soft penalty so tau ordering works in fs, ps, ns, us, or s
+                    denom = max(abs(taus[i+1]), 1e-18)
+                    penalty[i] = ((taus[i] - taus[i+1]) / denom) * 1e5
                     
             # We add the penalty to the end of the residuals vector
             return np.concatenate([res_array, penalty])

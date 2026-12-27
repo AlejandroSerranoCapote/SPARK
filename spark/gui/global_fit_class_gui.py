@@ -423,24 +423,44 @@ class GlobalFitPanel(QDialog):
         gb_load.setLayout(v_load)
         layout_data.addWidget(gb_load)
 
-        # --- Group 1.5: Data Units (Auto-detected) ---
-        self.gb_units = QGroupBox("Data Units")
+        # --- Group 1.5: Data Units (Source File -> Display/Fit) ---
+        self.gb_units = QGroupBox("Data Units (File → Fit)")
         form_units = QFormLayout()
-        
+
+        self.combo_orig_wl = QComboBox()
+        self.combo_orig_wl.addItems(["nm", "eV", "cm⁻¹"])
+        self.combo_orig_wl.setToolTip("Original spectral unit of the loaded file")
+        self.combo_orig_wl.currentTextChanged.connect(self._on_orig_units_changed)
+
         self.combo_in_wl = QComboBox()
         self.combo_in_wl.addItems(["nm", "eV", "cm⁻¹"])
+        self.combo_in_wl.setToolTip("Working/display spectral unit for plotting and fitting")
         self.combo_in_wl.currentTextChanged.connect(self.apply_canonical_conversion)
-        form_units.addRow("Spectral axis:", self.combo_in_wl)
-
-        
         self.combo_in_wl.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.combo_in_wl.customContextMenuRequested.connect(self._show_unit_override_menu)    
-    
+        self.combo_in_wl.customContextMenuRequested.connect(self._show_unit_override_menu)
+
+        h_wl_units = QHBoxLayout()
+        h_wl_units.addWidget(self.combo_orig_wl)
+        h_wl_units.addWidget(QLabel("→"))
+        h_wl_units.addWidget(self.combo_in_wl)
+        form_units.addRow("Spectral:", h_wl_units)
+
+        self.combo_orig_time = QComboBox()
+        self.combo_orig_time.addItems(["ps", "fs", "ns", "µs", "s"])
+        self.combo_orig_time.setToolTip("Original time unit of the loaded file")
+        self.combo_orig_time.currentTextChanged.connect(self._on_orig_units_changed)
+
         self.combo_in_time = QComboBox()
-        self.combo_in_time.addItems(["ps", "fs", "ns"])
+        self.combo_in_time.addItems(["ps", "fs", "ns", "µs", "s"])
+        self.combo_in_time.setToolTip("Working/display time unit for plotting and fitting")
         self.combo_in_time.currentTextChanged.connect(self.apply_canonical_conversion)
-        form_units.addRow("Time axis:", self.combo_in_time)
-        
+
+        h_time_units = QHBoxLayout()
+        h_time_units.addWidget(self.combo_orig_time)
+        h_time_units.addWidget(QLabel("→"))
+        h_time_units.addWidget(self.combo_in_time)
+        form_units.addRow("Time:", h_time_units)
+
         self.gb_units.setLayout(form_units)
         layout_data.addWidget(self.gb_units)
 
@@ -458,8 +478,8 @@ class GlobalFitPanel(QDialog):
         self.spin_bl.editingFinished.connect(self._preview_data_processing)
         form_prep.addRow("Baseline Pts:", self.spin_bl)
 
-        self.spin_wl_min = QDoubleSpinBox(); self.spin_wl_min.setRange(0, 10000); self.spin_wl_min.setDecimals(2)
-        self.spin_wl_max = QDoubleSpinBox(); self.spin_wl_max.setRange(0, 10000); self.spin_wl_max.setDecimals(2)
+        self.spin_wl_min = QDoubleSpinBox(); self.spin_wl_min.setRange(-1e9, 1e9); self.spin_wl_min.setDecimals(4)
+        self.spin_wl_max = QDoubleSpinBox(); self.spin_wl_max.setRange(-1e9, 1e9); self.spin_wl_max.setDecimals(4)
         self.spin_wl_min.editingFinished.connect(self._preview_data_processing) 
         self.spin_wl_max.editingFinished.connect(self._preview_data_processing)
  
@@ -467,15 +487,16 @@ class GlobalFitPanel(QDialog):
         h_wl.addWidget(self.spin_wl_min)
         h_wl.addWidget(QLabel("to"))
         h_wl.addWidget(self.spin_wl_max)
-        form_prep.addRow("WL Range (nm):", h_wl)
+        self.lbl_wl_range = QLabel("WL Range (nm):")
+        form_prep.addRow(self.lbl_wl_range, h_wl)
 
         self.line_exclude = QLineEdit()
         self.line_exclude.setPlaceholderText("e.g. 490-540, 600-615")
         self.line_exclude.editingFinished.connect(self._preview_data_processing)
         form_prep.addRow("Exclude WLs:", self.line_exclude)
     
-        self.spin_t_min = QDoubleSpinBox(); self.spin_t_min.setRange(-100, 1e6); self.spin_t_min.setDecimals(3)
-        self.spin_t_max = QDoubleSpinBox(); self.spin_t_max.setRange(-100, 1e6); self.spin_t_max.setDecimals(3)
+        self.spin_t_min = QDoubleSpinBox(); self.spin_t_min.setRange(-1e12, 1e12); self.spin_t_min.setDecimals(6)
+        self.spin_t_max = QDoubleSpinBox(); self.spin_t_max.setRange(-1e12, 1e12); self.spin_t_max.setDecimals(6)
         self.spin_t_min.editingFinished.connect(self._preview_data_processing) 
         self.spin_t_max.editingFinished.connect(self._preview_data_processing)
         
@@ -483,7 +504,8 @@ class GlobalFitPanel(QDialog):
         h_time.addWidget(self.spin_t_min)
         h_time.addWidget(QLabel("to"))
         h_time.addWidget(self.spin_t_max)
-        form_prep.addRow("Time Range (ps):", h_time)
+        self.lbl_t_range = QLabel("Time Range (ps):")
+        form_prep.addRow(self.lbl_t_range, h_time)
         
         self.spin_bin = QSpinBox()
         self.spin_bin.setRange(1, 10000)
@@ -775,92 +797,135 @@ class GlobalFitPanel(QDialog):
         # Recalcula todo instantáneamente
         self.apply_canonical_conversion()
 
-    def apply_canonical_conversion(self):
-        """Convierte los datos desde su unidad original a la seleccionada en la vista."""
+    def _get_time_unit_factor_to_ps(self, unit):
+        """Returns the multiplicative factor to convert a value in `unit` to picoseconds (ps)."""
+        factors = {
+            "fs": 1e-3,
+            "ps": 1.0,
+            "ns": 1e3,
+            "µs": 1e6,
+            "us": 1e6,
+            "s": 1e12,
+        }
+        return factors.get(unit, 1.0)
+
+    def _get_active_time_unit(self):
+        return self.combo_in_time.currentText() if hasattr(self, 'combo_in_time') else "ps"
+
+    def _get_active_wl_unit(self):
+        return self.combo_in_wl.currentText() if hasattr(self, 'combo_in_wl') else "nm"
+
+    def _get_symlog_linthresh(self, td=None):
+        """Computes a unit- and scale-appropriate linthresh for symlog delay axes."""
+        if td is None:
+            td = getattr(self, '_td_proc', getattr(self, 'TD', None))
+        time_unit = self._get_active_time_unit()
+        factor_to_ps = self._get_time_unit_factor_to_ps(time_unit)
+        # Nominal 2 ps converted to the active time unit
+        nominal = 2.0 / factor_to_ps
+        if td is not None and len(td) > 1:
+            t_span = float(np.max(td) - np.min(td))
+            if t_span > 0:
+                return float(np.clip(nominal, max(1e-12, t_span * 1e-4), max(1e-12, t_span * 0.1)))
+        return max(1e-12, nominal)
+
+    def _detect_native_units(self, wl, td):
+        """Heuristically detects obvious spectral units (eV, cm⁻¹) while defaulting to nm and ps."""
+        wl_unit = "nm"
+        if wl is not None and len(wl) > 0:
+            w_min, w_max = float(np.min(wl)), float(np.max(wl))
+            if w_min > 0 and w_max <= 50.0:
+                wl_unit = "eV"
+            elif w_min >= 100.0 and w_max > 4000.0:
+                wl_unit = "cm⁻¹"
+        time_unit = "ps"
+        return wl_unit, time_unit
+
+    def _on_orig_units_changed(self):
+        """Updates the native file units on all loaded raw datasets and re-applies conversion."""
         if not hasattr(self, 'datasets_pure_raw') or not self.datasets_pure_raw:
             return
-            
-        target_wl_unit = self.combo_in_wl.currentText()
-        target_time_unit = self.combo_in_time.currentText()
-        
-        self.datasets_raw = [] 
+        orig_wl = self.combo_orig_wl.currentText()
+        orig_time = self.combo_orig_time.currentText()
+        for ds in self.datasets_pure_raw:
+            ds.native_wl_unit = orig_wl
+            ds.native_time_unit = orig_time
+        self.apply_canonical_conversion()
+
+    def apply_canonical_conversion(self):
+        """Convierte los datos desde su unidad original a la seleccionada en la vista."""
+        target_wl_unit = self._get_active_wl_unit()
+        target_time_unit = self._get_active_time_unit()
+
+        if hasattr(self, 'lbl_wl_range'):
+            self.lbl_wl_range.setText(f"WL Range ({target_wl_unit}):")
+        if hasattr(self, 'lbl_t_range'):
+            self.lbl_t_range.setText(f"Time Range ({target_time_unit}):")
+
+        if not hasattr(self, 'datasets_pure_raw') or not self.datasets_pure_raw:
+            return
+
+        self.datasets_raw = []
         import copy
         import numpy as np
-        
+
         for ds_pure in self.datasets_pure_raw:
-            ds = copy.deepcopy(ds_pure) 
-            
-            # Leemos las unidades reales con getattr por seguridad (por si el dataset no las tiene)
+            ds = copy.deepcopy(ds_pure)
+
             orig_wl_unit = getattr(ds, 'native_wl_unit', 'nm')
             orig_time_unit = getattr(ds, 'native_time_unit', 'ps')
-            
-            # --- 1. CONVERSIÓN DE TIEMPO ---
-            if orig_time_unit == "fs": time_ps = ds.td / 1000.0
-            elif orig_time_unit == "ns": time_ps = ds.td * 1000.0
-            else: time_ps = ds.td
-                
-            if target_time_unit == "fs": ds.td = time_ps * 1000.0
-            elif target_time_unit == "ns": ds.td = time_ps / 1000.0
-            else: ds.td = time_ps
 
-            # --- 2. CONVERSIÓN DE ESPECTRO ---
+            # --- 1. CONVERSIÓN DE TIEMPO (soporta fs, ps, ns, µs, s) ---
+            f_orig = self._get_time_unit_factor_to_ps(orig_time_unit)
+            f_targ = self._get_time_unit_factor_to_ps(target_time_unit)
+            ds.td = np.asarray(ds.td, dtype=float) * (f_orig / f_targ)
+
+            # --- 2. CONVERSIÓN DE ESPECTRO (soporta nm, eV, cm⁻¹) ---
             wl_safe = np.where(ds.wl == 0, 1e-10, ds.wl)
-            
-            # Pivote a nm
-            if orig_wl_unit == "eV": wl_nm = 1239.84193 / wl_safe
-            elif orig_wl_unit in ["cm⁻¹", "cm-1"]: wl_nm = 1e7 / wl_safe
-            else: wl_nm = wl_safe
-                
-            # De nm al target de la interfaz
-            if target_wl_unit == "eV": ds.wl = 1239.84193 / wl_nm
-            elif target_wl_unit in ["cm⁻¹", "cm-1"]: ds.wl = 1e7 / wl_nm
-            else: ds.wl = wl_nm
-                
+
+            if orig_wl_unit == "eV":
+                wl_nm = 1239.84193 / wl_safe
+            elif orig_wl_unit in ["cm⁻¹", "cm-1"]:
+                wl_nm = 1e7 / wl_safe
+            else:
+                wl_nm = wl_safe
+
+            if target_wl_unit == "eV":
+                ds.wl = 1239.84193 / wl_nm
+            elif target_wl_unit in ["cm⁻¹", "cm-1"]:
+                ds.wl = 1e7 / wl_nm
+            else:
+                ds.wl = wl_nm
+
             # --- 3. REORDENACIÓN MATRICIAL ESTRICTA ---
             if len(ds.wl) > 1 and ds.wl[0] > ds.wl[-1]:
                 ds.wl = ds.wl[::-1]
-                if ds.data.shape[1] == len(ds.wl): 
-                    ds.data = ds.data[:, ::-1] 
-                elif ds.data.shape[0] == len(ds.wl): 
-                    ds.data = ds.data[::-1, :] 
-                    
+                if ds.data.shape[1] == len(ds.wl):
+                    ds.data = ds.data[:, ::-1]
+                elif ds.data.shape[0] == len(ds.wl):
+                    ds.data = ds.data[::-1, :]
+
+            ds.native_wl_unit = target_wl_unit
+            ds.native_time_unit = target_time_unit
             self.datasets_raw.append(ds)
-            
-        # --- 4. ACTUALIZACIÓN VISUAL ---
+
+        # --- 4. ACTUALIZACIÓN VISUAL Y RESETEO DE PARÁMETROS DE FIT ---
+        # Invalidate old unit-specific guesses/bounds so they are regenerated for the new scale
+        self.ini = None
+        self.limi = None
+        self.lims = None
+
         idx = self.combo_active_dataset.currentIndex()
         if idx >= 0:
             self._on_active_dataset_changed(idx)
-            
+
             if hasattr(self, 'WL') and hasattr(self, 'TD') and len(self.WL) > 0 and len(self.TD) > 0:
                 self.current_wl = self.WL[len(self.WL) // 2]
                 self.current_delay = self.TD[len(self.TD) // 2]
-                
-            self._update_ui_limits_from_data()
-            
-            if hasattr(self, 'WL') and len(self.WL) > 0:
-                self.spin_wl_min.blockSignals(True)
-                self.spin_wl_max.blockSignals(True)
-                min_wl, max_wl = np.min(self.WL), np.max(self.WL)
-                # Margen enorme para soportar números de Rayos X y cm⁻¹ sin que la GUI colapse
-                self.spin_wl_min.setRange(min_wl - 50000, max_wl + 50000)
-                self.spin_wl_max.setRange(min_wl - 50000, max_wl + 50000)
-                self.spin_wl_min.setValue(min_wl)
-                self.spin_wl_max.setValue(max_wl)
-                self.spin_wl_min.blockSignals(False)
-                self.spin_wl_max.blockSignals(False)
 
-            if hasattr(self, 'TD') and len(self.TD) > 0:
-                self.spin_t_min.blockSignals(True)
-                self.spin_t_max.blockSignals(True)
-                min_t, max_t = np.min(self.TD), np.max(self.TD)
-                self.spin_t_min.setRange(min_t - 50000, max_t + 1e7)
-                self.spin_t_max.setRange(min_t - 50000, max_t + 1e7)
-                self.spin_t_min.setValue(min_t)
-                self.spin_t_max.setValue(max_t)
-                self.spin_t_min.blockSignals(False)
-                self.spin_t_max.blockSignals(False)
-                
+            self._update_ui_limits_from_data()
             self._preview_data_processing()
+            self._generate_defaults(force_reset=True)
     def export_spectrum_at_delay(self):
         """
         Exporta el espectro (ΔA vs Wavelength) al delay más cercano al introducido 
@@ -1356,7 +1421,7 @@ class GlobalFitPanel(QDialog):
         ax3.set_xlim(td.min(), td.max()) 
         
         if hasattr(self, 'yscale') and self.yscale == 'symlog':
-            ax3.set_xscale('symlog', linthresh=1.0)
+            ax3.set_xscale('symlog', linthresh=self._get_symlog_linthresh())
             
         ax3.grid(True, which="both", ls=":", alpha=0.5)
         ax3.legend(frameon=True, loc='upper right', fontsize=8)
@@ -1547,15 +1612,86 @@ class GlobalFitPanel(QDialog):
          old_lims = self.lims.copy() if getattr(self, 'lims', None) is not None else None
          old_fixed = self.is_fixed.copy() if getattr(self, 'is_fixed', None) is not None else None
     
-         taus_defaults = [0.5, 5.0, 50.0, 500.0, 2000.0, 5000.0]
-         w_guess = 0.15 if tech == 'TAS' else (0.3 if tech == 'FLUPS' else 0.1)
-    
+         # --- Scale- and Unit-Aware Defaults ---
+         # Derive characteristic time scale from BOTH active time unit and actual data axis
+         time_axis = getattr(self, '_td_proc', getattr(self, 'TD', None))
+         time_unit = self._get_active_time_unit()
+         t_unit_scale = 1.0 / self._get_time_unit_factor_to_ps(time_unit)  # 1000 for fs, 1 for ps, 1e-3 for ns, 1e-12 for s
+
+         w_nom_ps = 0.15 if tech == 'TAS' else (0.3 if tech == 'FLUPS' else 0.1)
+         w_guess = w_nom_ps * t_unit_scale
+
+         if time_axis is not None and len(time_axis) > 1:
+             t_arr = np.asarray(time_axis, dtype=float)
+             t_min_val = float(np.min(t_arr))
+             t_max_val = float(np.max(t_arr))
+             t_span = max(t_max_val - t_min_val, 1e-15)
+             t_diffs = np.diff(np.sort(np.unique(t_arr)))
+             pos_diffs = t_diffs[t_diffs > 0]
+             dt_min = float(np.min(pos_diffs)) if len(pos_diffs) > 0 else t_span * 1e-3
+
+             # Keep w_guess sensible even if user forgot to set the time unit dropdown
+             w_guess = float(np.clip(w_guess, max(dt_min * 0.2, 1e-15), t_span * 0.15))
+             w_low = max(1e-15, min(w_guess * 0.01, dt_min * 0.01))
+             w_upp = max(w_guess * 25.0, t_span * 0.5)
+
+             t0_guess = 0.0 if (t_min_val <= 0.0 <= t_max_val) else (t_min_val + 0.05 * t_span)
+             t0_margin = max(w_guess * 20.0, t_span * 0.15, 5.0 * t_unit_scale if t_span >= 5.0 * t_unit_scale else 0.0)
+             t0_low = t0_guess - t0_margin
+             t0_upp = t0_guess + t0_margin
+
+             tau_lo_guess = max(w_guess * 2.0, t_span * 2e-3)
+             tau_hi_guess = max(t_span * 1.5, tau_lo_guess * 10.0)
+             taus_defaults = np.geomspace(tau_lo_guess, tau_hi_guess, max(numExp, 1)).tolist()
+             tau_low = max(1e-15, min(w_guess * 1e-2, t_span * 1e-6))
+             tau_upp = max(1e8 * t_unit_scale, t_span * 1e6)
+
+             osc_alpha_guess = 1.0 / max(t_span * 0.1, 1e-15)
+             osc_alpha_upp = 100.0 / max(dt_min, 1e-15)
+             osc_omega_guess = 2.0 * np.pi / max(t_span * 0.05, 1e-15)
+             osc_omega_low = 1e-3 / max(t_span, 1e-15)
+             osc_omega_upp = np.pi / max(dt_min, 1e-15)
+         else:
+             w_low = max(1e-15, 0.005 * t_unit_scale)
+             w_upp = max(2.0 * t_unit_scale, w_guess * 20.0)
+             t0_guess = 0.0
+             t0_low = -5.0 * t_unit_scale
+             t0_upp = 5.0 * t_unit_scale
+             taus_defaults = [x * t_unit_scale for x in [0.5, 5.0, 50.0, 500.0, 2000.0, 5000.0]]
+             tau_low = max(1e-15, 0.001 * t_unit_scale)
+             tau_upp = 1e8 * t_unit_scale
+             osc_alpha_guess = 0.5 / t_unit_scale
+             osc_alpha_upp = 100.0 / t_unit_scale
+             osc_omega_guess = 2.0 / t_unit_scale
+             osc_omega_low = 0.001 / t_unit_scale
+             osc_omega_upp = 500.0 / t_unit_scale
+
          if "Custom GUI Model" in model_str: 
              if not hasattr(self, 'current_custom_model') or self.current_custom_model is None:
                  return False
     
              model = self.current_custom_model
              p_ini, p_low, p_upp = model.get_default_guesses_and_bounds()
+             # Scale tau-like parameters directly, rate-like parameters inversely, keep dimless unchanged
+             p_ini = np.array(p_ini, dtype=float)
+             p_low = np.array(p_low, dtype=float)
+             p_upp = np.array(p_upp, dtype=float)
+             custom_scale = (taus_defaults[0] / 0.5) if len(taus_defaults) > 0 else t_unit_scale
+             param_kinds = getattr(model, 'param_kinds', None)
+             for idx_p, lbl_p in enumerate(getattr(model, 'param_labels', [])):
+                 kind = param_kinds[idx_p] if (param_kinds is not None and idx_p < len(param_kinds)) else (
+                     'dimless' if 'gamma' in lbl_p.lower() else ('tau' if lbl_p.lower().startswith('tau') else 'rate')
+                 )
+                 if kind == 'tau':
+                     p_ini[idx_p] = max(tau_low, p_ini[idx_p] * custom_scale)
+                     p_low[idx_p] = max(tau_low, p_low[idx_p] * custom_scale)
+                     p_upp[idx_p] = max(tau_upp, p_upp[idx_p] * custom_scale)
+                 elif kind == 'rate':
+                     inv_scale = 1.0 / max(custom_scale, 1e-18)
+                     p_ini[idx_p] = max(1e-15, p_ini[idx_p] * inv_scale)
+                     p_low[idx_p] = max(1e-18, p_low[idx_p] * inv_scale)
+                     p_upp[idx_p] = max(1e10, p_upp[idx_p] * inv_scale)
+
              num_excitados = len(model.states)
     
              base_kin_params = 2 + len(p_ini)
@@ -1566,8 +1702,8 @@ class GlobalFitPanel(QDialog):
              self.limi = -np.inf * np.ones(L)
              self.lims = np.inf * np.ones(L)
     
-             self.ini[0] = w_guess; self.limi[0] = 0.05; self.lims[0] = 2.0
-             self.ini[1] = 0.0;     self.limi[1] = -5.0; self.lims[1] = 5.0
+             self.ini[0] = w_guess;  self.limi[0] = w_low;  self.lims[0] = w_upp
+             self.ini[1] = t0_guess; self.limi[1] = t0_low; self.lims[1] = t0_upp
              self.ini[2:base_kin_params] = p_ini
              self.limi[2:base_kin_params] = p_low
              self.lims[2:base_kin_params] = p_upp
@@ -1589,15 +1725,15 @@ class GlobalFitPanel(QDialog):
              self.limi = -np.inf * np.ones(L)
              self.lims = np.inf * np.ones(L)
     
-             # 1. w y t0 global
-             self.ini[0] = w_guess; self.limi[0] = 0.05; self.lims[0] = 2.0
-             self.ini[1] = 0.0;     self.limi[1] = -5.0; self.lims[1] = 5.0
+             # 1. w y t0 global (scale-aware)
+             self.ini[0] = w_guess;  self.limi[0] = w_low;  self.lims[0] = w_upp
+             self.ini[1] = t0_guess; self.limi[1] = t0_low; self.lims[1] = t0_upp
     
              # 2. Taus (posiciones 2 a 2 + numExp)
              for n in range(numExp):
-                 self.ini[2 + n] = taus_defaults[n] if n < len(taus_defaults) else 1000.0 * (n + 1)
-                 self.limi[2 + n] = 0.001
-                 self.lims[2 + n] = 1e8
+                 self.ini[2 + n] = taus_defaults[n] if n < len(taus_defaults) else taus_defaults[-1] * (n + 1)
+                 self.limi[2 + n] = tau_low
+                 self.lims[2 + n] = tau_upp
     
              # 3. Parámetros específicos del modelo
              if is_stretched:
@@ -1608,23 +1744,22 @@ class GlobalFitPanel(QDialog):
                      self.lims[idx_b] = 2.00  # Permite estirado (<1) y comprimido (>1)
              elif is_oscillation:
                  idx_osc = 2 + numExp
-                 self.ini[idx_osc]     = 0.5; self.limi[idx_osc]     = 0.0;    self.lims[idx_osc]     = 100.0  # alpha (damping)
-                 self.ini[idx_osc + 1] = 2.0; self.limi[idx_osc + 1] = 0.001;  self.lims[idx_osc + 1] = 500.0  # omega (freq)
-                 self.ini[idx_osc + 2] = 0.0; self.limi[idx_osc + 2] = -np.pi; self.lims[idx_osc + 2] = np.pi  # phi (phase)
+                 self.ini[idx_osc]     = osc_alpha_guess; self.limi[idx_osc]     = 0.0;           self.lims[idx_osc]     = osc_alpha_upp  # alpha (damping)
+                 self.ini[idx_osc + 1] = osc_omega_guess; self.limi[idx_osc + 1] = osc_omega_low; self.lims[idx_osc + 1] = osc_omega_upp  # omega (freq)
+                 self.ini[idx_osc + 2] = 0.0;             self.limi[idx_osc + 2] = -np.pi;        self.lims[idx_osc + 2] = np.pi          # phi (phase)
     
              # 4. t0 independientes por longitud de onda (si está activo)
              if num_kin_params > base_kin_params:
-                 time_axis = getattr(self, '_td_proc', getattr(self, 'TD', None))
                  for i in range(base_kin_params, num_kin_params):
                      idx_wl = i - base_kin_params
                      if getattr(self, 'data_c', None) is not None and time_axis is not None:
                          trace = self.data_c[idx_wl, :]
-                         t0_guess = time_axis[np.argmax(np.abs(trace))]
+                         t0_g = float(time_axis[np.argmax(np.abs(trace))])
                      else:
-                         t0_guess = 0.0
-                     self.ini[i] = np.clip(t0_guess, -4.99, 4.99)
-                     self.limi[i] = -5.0
-                     self.lims[i] = 5.0
+                         t0_g = t0_guess
+                     self.ini[i] = float(np.clip(t0_g, t0_low, t0_upp))
+                     self.limi[i] = t0_low
+                     self.lims[i] = t0_upp
     
              val_A = 1000.0 if tech == 'TCSPC' else (5.0 if tech == 'FLUPS' else 0.01)
              self.ini[num_kin_params:] = val_A
@@ -1735,28 +1870,57 @@ class GlobalFitPanel(QDialog):
         
 
     def _update_ui_limits_from_data(self):
-        """Updates the internal SpinBox ranges based on the currently loaded data limits."""
+        """Updates the internal SpinBox ranges and precision dynamically based on loaded data limits."""
         
-        # --- Habilitar los paneles ahora que hay datos ---
         if hasattr(self, 'gb_prep'): self.gb_prep.setEnabled(True)
         if hasattr(self, 'gb_vis'): self.gb_vis.setEnabled(True)
         if hasattr(self, 'gb_export'): self.gb_export.setEnabled(True)
-        # --------------------------------------------------------
         
-        # Update wavelength limits if data exists
+        # Update wavelength/spectral limits with dynamic range & decimals (handles nm, eV, cm⁻¹)
         if self.WL is not None and len(self.WL) > 0:
-            self.spin_wl_min.setValue(np.min(self.WL))
-            self.spin_wl_max.setValue(np.max(self.WL))
+            min_wl, max_wl = float(np.min(self.WL)), float(np.max(self.WL))
+            wl_span = max(abs(max_wl - min_wl), 1e-9)
+            wl_margin = max(wl_span * 10.0, 50.0)
+            wl_dec = 4 if wl_span < 50.0 else 2
+            self.spin_wl_min.blockSignals(True)
+            self.spin_wl_max.blockSignals(True)
+            self.spin_wl_min.setDecimals(wl_dec)
+            self.spin_wl_max.setDecimals(wl_dec)
+            self.spin_wl_min.setRange(min_wl - wl_margin, max_wl + wl_margin)
+            self.spin_wl_max.setRange(min_wl - wl_margin, max_wl + wl_margin)
+            self.spin_wl_min.setValue(min_wl)
+            self.spin_wl_max.setValue(max_wl)
+            self.spin_wl_min.blockSignals(False)
+            self.spin_wl_max.blockSignals(False)
         
-        # Update time/delay limits if data exists
+        # Update time/delay limits with dynamic range & decimals (handles fs, ps, ns, µs, s)
         if self.TD is not None and len(self.TD) > 0:
-            self.spin_t_min.setValue(np.min(self.TD))
-            self.spin_t_max.setValue(np.max(self.TD))
+            min_t, max_t = float(np.min(self.TD)), float(np.max(self.TD))
+            t_span = max(abs(max_t - min_t), 1e-15)
+            t_margin = max(t_span * 10.0, 1e-9)
+            if t_span < 1e-6:
+                t_dec = 12
+            elif t_span < 1e-3:
+                t_dec = 8
+            elif t_span < 1.0:
+                t_dec = 6
+            elif t_span < 100.0:
+                t_dec = 3
+            else:
+                t_dec = 2
+            self.spin_t_min.blockSignals(True)
+            self.spin_t_max.blockSignals(True)
+            self.spin_t_min.setDecimals(t_dec)
+            self.spin_t_max.setDecimals(t_dec)
+            self.spin_t_min.setRange(min_t - t_margin, max_t + t_margin)
+            self.spin_t_max.setRange(min_t - t_margin, max_t + t_margin)
+            self.spin_t_min.setValue(min_t)
+            self.spin_t_max.setValue(max_t)
+            self.spin_t_min.blockSignals(False)
+            self.spin_t_max.blockSignals(False)
         
         # Reset data_c to raw data upon loading and trigger plot
         self.data_c = self.data_raw.copy()
-        
-        # Immediately plot the raw data
         self._update_exp_canvas(use_processed=False)
 
     def use_parent_data(self):
@@ -1800,7 +1964,7 @@ class GlobalFitPanel(QDialog):
         """Carga múltiples archivos usando el lector universal y los convierte en Objetos."""
         file_paths, _ = QFileDialog.getOpenFileNames(
             self, "Select data files", "", 
-            "All Data Files (*.npy *.txt *.csv *.dat);;Numpy Files (*.npy);;Text Files (*.txt *.csv *.dat);;All Files (*.*)"
+            "All Data Files (*.ufs *.npy *.txt *.csv *.dat);;Ultrafast Systems (*.ufs);;Numpy Files (*.npy);;Text Files (*.txt *.csv *.dat);;All Files (*.*)"
         )
         
         if not file_paths:
@@ -1808,12 +1972,21 @@ class GlobalFitPanel(QDialog):
         
         self.base_dir = os.path.dirname(file_paths[0])
             
+        from spark.data.importer import read_ufs_file
         for path in file_paths:
             try:
-                data_c, WL, TD = load_universal_file(path, parent_window=self)
+                ufs_meta = None
+                if path.lower().endswith('.ufs'):
+                    data_c, WL, TD, ufs_meta = read_ufs_file(path)
+                else:
+                    data_c, WL, TD = load_universal_file(path, parent_window=self)
                 if data_c is not None:
                     # Crear el objeto con los datos crudos y guardarlo
                     ds = SpectroscopyDataset(data_c, WL, TD)
+                    if ufs_meta is not None:
+                        ds.native_wl_unit = ufs_meta.get('wl_unit', 'nm')
+                        ds.native_time_unit = ufs_meta.get('time_unit', 'ps')
+                        ds._units_from_header = True
                     if not hasattr(self, 'datasets_pure_raw'):
                         self.datasets_pure_raw = []
                     self.datasets_pure_raw.append(ds)
@@ -1833,18 +2006,30 @@ class GlobalFitPanel(QDialog):
             self.combo_active_dataset.setCurrentIndex(0)
             self.combo_active_dataset.blockSignals(False)
             
-            # 2. Leemos las unidades nativas del primer archivo cargado (por defecto serán nm y ps)
+            # 2. Respect explicit header units (e.g. .ufs) or auto-detect obvious spectral units
             ds_first = self.datasets_pure_raw[0]
-            native_wl = getattr(ds_first, 'native_wl_unit', 'nm')
-            native_time = getattr(ds_first, 'native_time_unit', 'ps')
+            if getattr(ds_first, '_units_from_header', False):
+                native_wl = getattr(ds_first, 'native_wl_unit', 'nm')
+                native_time = getattr(ds_first, 'native_time_unit', 'ps')
+            else:
+                native_wl, native_time = self._detect_native_units(ds_first.wl, ds_first.td)
+                for ds in self.datasets_pure_raw:
+                    ds.native_wl_unit = native_wl
+                    ds.native_time_unit = native_time
     
             # 3. Actualizamos los selectores de la interfaz para que coincidan (en silencio)
+            self.combo_orig_wl.blockSignals(True)
+            self.combo_orig_time.blockSignals(True)
             self.combo_in_wl.blockSignals(True)
             self.combo_in_time.blockSignals(True)
             
+            self.combo_orig_wl.setCurrentText(native_wl)
+            self.combo_orig_time.setCurrentText(native_time)
             self.combo_in_wl.setCurrentText(native_wl)
             self.combo_in_time.setCurrentText(native_time)
             
+            self.combo_orig_wl.blockSignals(False)
+            self.combo_orig_time.blockSignals(False)
             self.combo_in_wl.blockSignals(False)
             self.combo_in_time.blockSignals(False)
             
@@ -2145,8 +2330,8 @@ class GlobalFitPanel(QDialog):
                     # Le pasamos el parámetro color a matplotlib
                     ax.plot(td_array, y_exp, 'o-', markersize=4, alpha=0.8, color=plot_color, label=name)
     
-                ax.set_xscale('symlog', linthresh=1.0) 
-                ax.set_xlabel("Time / ps (symlog scale)")
+                ax.set_xscale('symlog', linthresh=self._get_symlog_linthresh()) 
+                ax.set_xlabel(f"Time / {self._get_active_time_unit()} (symlog scale)")
                 ax.set_ylabel("Norm. ΔA" if normalize else "ΔA") 
                 ax.grid(True, which="both", ls="-", alpha=0.3)
                 ax.legend(frameon=True)
@@ -2205,7 +2390,7 @@ class GlobalFitPanel(QDialog):
         ax.set_title(f"Difference Map\n[{title_A}]  -  [{title_B}]", fontsize=11, fontweight='bold')
         
         if hasattr(self, 'yscale') and self.yscale == 'symlog':
-            ax.set_yscale('symlog', linthresh=2.0)
+            ax.set_yscale('symlog', linthresh=self._get_symlog_linthresh())
             
         fig.colorbar(pcm, ax=ax, label='ΔA (Difference)')
         fig.tight_layout()
@@ -2335,7 +2520,7 @@ class GlobalFitPanel(QDialog):
             ax_map.set_ylabel("Delay (ps)")
             
             if hasattr(self, 'yscale') and self.yscale == 'symlog':
-                ax_map.set_yscale('symlog', linthresh=2)
+                ax_map.set_yscale('symlog', linthresh=self._get_symlog_linthresh())
             else:
                 ax_map.set_yscale('linear')
             
@@ -2491,7 +2676,7 @@ class GlobalFitPanel(QDialog):
                 ax_map.set_xlabel("Wavelength (nm)"); ax_map.set_ylabel("Delay (ps)")
                 
                 if hasattr(self, 'yscale') and self.yscale == 'symlog':
-                    ax_map.set_yscale('symlog', linthresh=2)
+                    ax_map.set_yscale('symlog', linthresh=self._get_symlog_linthresh())
                 else:
                     ax_map.set_yscale('linear')
                 
@@ -2555,7 +2740,7 @@ class GlobalFitPanel(QDialog):
             ax_map.set_xlabel("Wavelength (nm)"); ax_map.set_ylabel("Delay (ps)")
             
             if hasattr(self, 'yscale') and self.yscale == 'symlog':
-                ax_map.set_yscale('symlog', linthresh=2)
+                ax_map.set_yscale('symlog', linthresh=self._get_symlog_linthresh())
             else:
                 ax_map.set_yscale('linear')
                 
@@ -3770,11 +3955,14 @@ class GlobalFitPanel(QDialog):
         total_pages = 5 + (1 if have_corr else 0) 
         page_state = {'n': 1}
 
+        wl_unit = self._get_active_wl_unit()
+        t_unit = self._get_active_time_unit()
+
         def _add_footer(fig):
-            """Pie de página discreto: nombre de archivo, fecha y nº de página (auto-incrementa)."""
-            fig.text(0.02, 0.015, base_name, fontsize=8, color='#8A8A8A', ha='left')
-            fig.text(0.98, 0.015, f"Page {page_state['n']} / {total_pages}", fontsize=8, color='#8A8A8A', ha='right')
-            fig.text(0.5, 0.015, datetime.datetime.now().strftime('%Y-%m-%d'),
+            """Pie de página discreto: SPARK v2.0.0, nombre de archivo, fecha y nº de página."""
+            fig.text(0.03, 0.018, f"SPARK v2.0.0  |  {base_name}", fontsize=8, color='#8A8A8A', ha='left')
+            fig.text(0.97, 0.018, f"Page {page_state['n']} / {total_pages}", fontsize=8, color='#8A8A8A', ha='right')
+            fig.text(0.50, 0.018, datetime.datetime.now().strftime('%Y-%m-%d'),
                      fontsize=8, color='#8A8A8A', ha='center')
             page_state['n'] += 1
 
@@ -3788,105 +3976,125 @@ class GlobalFitPanel(QDialog):
                     fig1 = Figure(figsize=(8.27, 11.69))
                     FigureCanvasAgg(fig1)
 
-                    fig1.add_artist(Rectangle((0, 0.93), 1, 0.07, transform=fig1.transFigure,
+                    fig1.add_artist(Rectangle((0, 0.915), 1, 0.085, transform=fig1.transFigure,
                                                facecolor=HEADER_BLUE, edgecolor='none', zorder=0))
-                    fig1.text(0.5, 0.965, "Ultrafast Spectroscopy Analysis Report",
-                              ha='center', va='center', fontsize=19, fontweight='bold', color='white')
+                    fig1.text(0.5, 0.966, "SPARK — Global Fit Analysis Report",
+                              ha='center', va='center', fontsize=18.5, fontweight='bold', color='white')
+                    fig1.text(0.5, 0.933, "Spectroscopy Pump-probe Analysis and Research Kit  (v2.0.0)",
+                              ha='center', va='center', fontsize=9.5, color='#CBD5E1')
 
-                    fig1.text(0.5, 0.905, f"Dataset:  {base_name}", ha='center', fontsize=13, color='#222222')
-                    fig1.text(0.5, 0.882, f"Generated on {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}",
-                              ha='center', fontsize=9.5, color='gray')
+                    fig1.text(0.5, 0.888, f"Dataset:  {base_name}", ha='center', fontsize=12.5, fontweight='bold', color='#222222')
+                    fig1.text(0.5, 0.866, f"Generated on {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}",
+                              ha='center', fontsize=9.2, color='gray')
 
                     # --- Bloque "Model Details" / "Fit Quality & Identifiability" ---
-                    fig1.add_artist(Rectangle((0.08, 0.735), 0.84, 0.135, transform=fig1.transFigure,
+                    fig1.add_artist(Rectangle((0.06, 0.720), 0.88, 0.132, transform=fig1.transFigure,
                                                facecolor='#F2F4F8', edgecolor='#D9DEE7', linewidth=1.0, zorder=0))
 
-                    fig1.text(0.11, 0.845, "Model Details", fontsize=11.5, fontweight='bold', color=ACCENT_BLUE)
-                    fig1.text(0.11, 0.822, f"Type:  {self.model_type}", fontsize=10)
-                    fig1.text(0.11, 0.800, f"Components:  {self.numExp}", fontsize=10)
+                    fig1.text(0.085, 0.830, "Model Details", fontsize=11, fontweight='bold', color=ACCENT_BLUE)
+                    fig1.text(0.085, 0.807, f"Type:  {self.model_type}", fontsize=9.5)
+                    n_comp_disp = len(self.current_custom_model.states) if (self.model_type == "Custom GUI Model" and getattr(self, 'current_custom_model', None) is not None) else self.numExp
+                    fig1.text(0.085, 0.785, f"Components / Species:  {n_comp_disp}", fontsize=9.5)
                     use_art = getattr(self, 'chk_artifact', None) and self.chk_artifact.isChecked()
-                    fig1.text(0.11, 0.778,
+                    fig1.text(0.085, 0.763,
                               f"Coherent artifact:  {'Yes (' + self._get_artifact_mode() + ')' if use_art else 'No'}",
-                              fontsize=10)
-                    fig1.text(0.11, 0.756,
-                              f"Technique:  {getattr(self, 'tech', 'N/A')}   |   "
-                              f"NNLS (positive spectra):  {'Yes' if getattr(self, 'chk_nnls', None) and self.chk_nnls.isChecked() else 'No'}",
                               fontsize=9.5)
+                    fig1.text(0.085, 0.741,
+                              f"Technique:  {getattr(self, 'tech', 'N/A')}   |   "
+                              f"NNLS:  {'Yes' if getattr(self, 'chk_nnls', None) and self.chk_nnls.isChecked() else 'No'}",
+                              fontsize=9.2)
 
-                    fig1.text(0.55, 0.845, "Fit Quality & Identifiability", fontsize=11.5, fontweight='bold', color=ACCENT_BLUE)
+                    fig1.text(0.53, 0.830, "Fit Quality & Identifiability", fontsize=11, fontweight='bold', color=ACCENT_BLUE)
                     rmsd = np.sqrt(np.mean(self.fit_resid ** 2))
-                    fig1.text(0.55, 0.822, f"RMSD:  {rmsd:.2e}", fontsize=10)
-                    fig1.text(0.55, 0.800,
+                    fig1.text(0.53, 0.807, f"RMSD:  {rmsd:.2e}", fontsize=9.5)
+                    fig1.text(0.53, 0.785,
                               f"Condition number:  {cond:.2e}" if np.isfinite(cond) else "Condition number:  N/A",
-                              fontsize=10)
-                    fig1.text(0.55, 0.778, cond_msg, fontsize=10, fontweight='bold', color=cond_color)
+                              fontsize=9.5)
+                    fig1.text(0.53, 0.763, cond_msg, fontsize=9.5, fontweight='bold', color=cond_color)
                     if sloppy_text is not None:
-                        fig1.text(0.55, 0.752, sloppy_text, fontsize=8, style='italic', color='#555555', wrap=True)
+                        short_sloppy = sloppy_text if len(sloppy_text) <= 58 else (sloppy_text[:55] + "...")
+                        fig1.text(0.53, 0.738, short_sloppy, fontsize=7.8, style='italic', color='#555555')
 
                     # --- Bloque "Data Pre-processing" (reproducibilidad) ---
-                    fig1.add_artist(Rectangle((0.08, 0.60), 0.84, 0.115, transform=fig1.transFigure,
+                    fig1.add_artist(Rectangle((0.06, 0.590), 0.88, 0.112, transform=fig1.transFigure,
                                                facecolor='#F2F4F8', edgecolor='#D9DEE7', linewidth=1.0, zorder=0))
-                    fig1.text(0.11, 0.688, "Data Pre-processing", fontsize=11.5, fontweight='bold', color=ACCENT_BLUE)
+                    fig1.text(0.085, 0.678, "Data Pre-processing", fontsize=11, fontweight='bold', color=ACCENT_BLUE)
 
                     excl_str = self.line_exclude.text().strip() if hasattr(self, 'line_exclude') else ''
                     prep_left = [
                         f"Baseline points:  {self.spin_bl.value() if hasattr(self, 'spin_bl') else 'N/A'}",
-                        f"Wavelength range:  {self.spin_wl_min.value():.1f} \u2013 {self.spin_wl_max.value():.1f} nm"
-                        if hasattr(self, 'spin_wl_min') else "Wavelength range:  N/A",
-                        f"Excluded WLs:  {excl_str if excl_str else 'None'}",
+                        f"Spectral range:  {self.spin_wl_min.value():.3g} \u2013 {self.spin_wl_max.value():.3g} {wl_unit}"
+                        if hasattr(self, 'spin_wl_min') else "Spectral range:  N/A",
+                        f"Excluded bands:  {excl_str if excl_str else 'None'}",
                     ]
                     prep_right = [
-                        f"Time range:  {self.spin_t_min.value():.3g} \u2013 {self.spin_t_max.value():.3g} ps"
+                        f"Time range:  {self.spin_t_min.value():.3g} \u2013 {self.spin_t_max.value():.3g} {t_unit}"
                         if hasattr(self, 'spin_t_min') else "Time range:  N/A",
                         f"Binning:  {self.spin_bin.value() if hasattr(self, 'spin_bin') else 1}   |   "
                         f"t<0 zeroed:  {'Yes' if hasattr(self, 'chk_zero_neg') and self.chk_zero_neg.isChecked() else 'No'}",
                         f"Normalized (max|\u0394A|=1):  {'Yes' if hasattr(self, 'chk_norm_data') and self.chk_norm_data.isChecked() else 'No'}",
                     ]
                     for k, line in enumerate(prep_left):
-                        fig1.text(0.11, 0.665 - k * 0.022, line, fontsize=9.5)
+                        fig1.text(0.085, 0.654 - k * 0.022, line, fontsize=9.2)
                     for k, line in enumerate(prep_right):
-                        fig1.text(0.55, 0.665 - k * 0.022, line, fontsize=9.5)
+                        fig1.text(0.53, 0.654 - k * 0.022, line, fontsize=9.2)
 
-                    # --- Tabla de parámetros (CON INITIAL GUESS) ---
+                    # --- Tabla de parámetros (CON INITIAL GUESS Y UNIDADES DINÁMICAS) ---
                     table_data = [["Parameter", "Initial Guess", "Final Value", "Error", "Unit"]]
                     table_data.append(["w (IRF FWHM)", f"{self.ini[0]:.4g}", f"{self.fit_x[0]:.4g}",
-                                       f"{self.ci[0]:.4g}" if len(self.ci) > 0 else "N/A", "ps"])
+                                       f"{self.ci[0]:.4g}" if len(self.ci) > 0 else "N/A", t_unit])
                     table_data.append(["t0 (Time Zero)", f"{self.ini[1]:.4g}", f"{self.fit_x[1]:.4g}",
-                                       f"{self.ci[1]:.4g}" if len(self.ci) > 1 else "N/A", "ps"])
+                                       f"{self.ci[1]:.4g}" if len(self.ci) > 1 else "N/A", t_unit])
 
                     if self.model_type == "Custom GUI Model":
+                        param_kinds = getattr(self.current_custom_model, 'param_kinds', [])
                         for i, label in enumerate(self.current_custom_model.param_labels):
-                            ini_val = self.ini[2+i]
+                            ini_val = self.ini[2 + i]
                             val = self.extracted_taus[i]
                             err = self.extracted_errtaus[i] if self.extracted_errtaus is not None else 0.0
-                            unit = "" if "gamma" in label.lower() else "ps"
+                            kind = param_kinds[i] if i < len(param_kinds) else ('dimless' if 'gamma' in label.lower() else 'tau')
+                            unit = "" if kind == 'dimless' else (f"1/{t_unit}" if kind == 'rate' else t_unit)
                             table_data.append([label, f"{ini_val:.4g}", f"{val:.4g}", f"{err:.4g}", unit])
                     else:
                         for i in range(self.numExp):
-                            ini_val = self.ini[2+i]
+                            ini_val = self.ini[2 + i]
                             val = self.extracted_taus[i]
                             err = self.extracted_errtaus[i] if self.extracted_errtaus is not None else 0.0
-                            table_data.append([f"tau_{i+1}", f"{ini_val:.4g}", f"{val:.4g}", f"{err:.4g}", "ps"])
+                            table_data.append([f"tau_{i+1}", f"{ini_val:.4g}", f"{val:.4g}", f"{err:.4g}", t_unit])
+                        if self.model_type == "Stretched Exponential":
+                            betas = getattr(self, 'extracted_betas', [])
+                            err_betas = getattr(self, 'extracted_errbetas', None)
+                            for i, b_val in enumerate(betas):
+                                b_ini = self.ini[2 + self.numExp + i] if (2 + self.numExp + i) < len(self.ini) else 0.8
+                                b_err = err_betas[i] if (err_betas is not None and i < len(err_betas)) else 0.0
+                                table_data.append([f"beta_{i+1}", f"{b_ini:.4g}", f"{b_val:.4g}", f"{b_err:.4g}", ""])
+                        elif self.model_type == "Damped Oscillation":
+                            idx_osc = 2 + self.numExp
+                            osc_meta = [("alpha (Damping)", f"1/{t_unit}"), ("omega (Freq)", f"rad/{t_unit}"), ("phi (Phase)", "rad")]
+                            for k_o, (o_lbl, o_unit) in enumerate(osc_meta):
+                                if idx_osc + k_o < len(self.fit_x):
+                                    o_err = self.ci[idx_osc + k_o] if (self.ci is not None and idx_osc + k_o < len(self.ci)) else 0.0
+                                    table_data.append([o_lbl, f"{self.ini[idx_osc + k_o]:.4g}", f"{self.fit_x[idx_osc + k_o]:.4g}", f"{o_err:.4g}", o_unit])
 
-                    # Hacemos la tabla un poco más ancha para que quepan las 5 columnas
-                    ax_tab = fig1.add_axes([0.05, 0.16, 0.90, 0.415]) 
+                    ax_tab = fig1.add_axes([0.06, 0.11, 0.88, 0.45])
                     ax_tab.axis('off')
                     table = ax_tab.table(cellText=table_data, loc='center', cellLoc='center')
                     table.auto_set_font_size(False)
-                    table.set_fontsize(10.5)
-                    table.scale(1, 1.9)
+                    n_rows_t = len(table_data)
+                    tab_fs = 10.0 if n_rows_t <= 10 else (8.5 if n_rows_t <= 15 else 7.5)
+                    row_scale = min(1.85, max(1.05, 11.5 / max(n_rows_t, 1)))
+                    table.set_fontsize(tab_fs)
+                    table.scale(1.0, row_scale)
 
-                    # Estilizar la cabecera (5 columnas)
                     for j in range(5):
                         cell = table[(0, j)]
                         cell.set_facecolor(ACCENT_BLUE)
                         cell.get_text().set_color('white')
                         cell.set_text_props(weight='bold')
 
-                    # Estilizar filas e identificar parámetros "resbaladizos"
                     any_highlighted = False
                     for i in range(1, len(table_data)):
-                        param_idx = i - 1  
+                        param_idx = i - 1
                         is_risky = param_idx in sloppy_idx_set
                         any_highlighted = any_highlighted or is_risky
                         row_color = WARN_ROW if is_risky else ('#F7F8FA' if i % 2 == 0 else 'white')
@@ -3895,7 +4103,7 @@ class GlobalFitPanel(QDialog):
                             table[(i, j)].set_edgecolor('#D9DEE7')
 
                     if any_highlighted:
-                        fig1.text(0.09, 0.145,
+                        fig1.text(0.06, 0.075,
                                   "Highlighted rows: parameters contributing most to the least-determined "
                                   "combination (see Fit Quality & Identifiability above).",
                                   fontsize=8, style='italic', color='#B04545')
@@ -3907,42 +4115,46 @@ class GlobalFitPanel(QDialog):
                     # PÁGINA 2 (opcional) — MATRIZ DE CORRELACIÓN DE PARÁMETROS
                     # ==========================================================
                     if have_corr:
-                        fig_corr = Figure(figsize=(8.27, 8.27))
+                        # A4 Portrait consistent with the rest of the report, generous room for rotated labels
+                        fig_corr = Figure(figsize=(8.27, 11.69))
                         FigureCanvasAgg(fig_corr)
-                        ax_c = fig_corr.add_axes([0.28, 0.12, 0.62, 0.62])
+                        ax_c = fig_corr.add_axes([0.24, 0.28, 0.66, 0.54])
 
                         corr = self.param_correlation
                         corr_idxs = list(self.param_correlation_indices)
                         corr_labels = [self._get_kinetic_param_label(i) for i in corr_idxs]
 
-                        im = ax_c.imshow(corr, cmap='RdBu_r', vmin=-1, vmax=1)
+                        im = ax_c.imshow(corr, cmap='RdBu_r', vmin=-1, vmax=1, aspect='equal')
                         ax_c.set_xticks(range(len(corr_idxs)))
-                        ax_c.set_xticklabels(corr_labels, rotation=45, ha='right', fontsize=8.5)
+                        ax_c.set_xticklabels(corr_labels, rotation=40, ha='right', fontsize=8.5)
                         ax_c.set_yticks(range(len(corr_idxs)))
                         ax_c.set_yticklabels(corr_labels, fontsize=8.5)
-                        ax_c.set_title("Kinetic Parameter Correlation Matrix", pad=12)
+                        ax_c.set_title("Kinetic Parameter Correlation Matrix", pad=14, fontsize=13, fontweight='bold')
 
+                        ann_fs = 8.0 if len(corr_idxs) <= 8 else 6.5
                         for i in range(len(corr_idxs)):
                             for j in range(len(corr_idxs)):
                                 val = corr[i, j]
                                 txt_color = 'white' if abs(val) > 0.6 else 'black'
                                 ax_c.text(j, i, f"{val:.2f}", ha='center', va='center',
-                                          fontsize=7.5, color=txt_color)
+                                          fontsize=ann_fs, color=txt_color)
 
-                        cax_c = fig_corr.add_axes([0.28, 0.075, 0.62, 0.02])
+                        # Well below the rotated x-tick labels so they never collide
+                        cax_c = fig_corr.add_axes([0.24, 0.11, 0.66, 0.022])
                         cb_c = fig_corr.colorbar(im, cax=cax_c, orientation='horizontal')
-                        cb_c.set_label('Correlation coefficient')
+                        cb_c.set_label('Pearson correlation coefficient', fontsize=9.5)
 
-                        fig_corr.text(0.5, 0.95,
-                                      "Values near \u00b11 mean two parameters cannot be determined independently "
-                                      "from the data (e.g. two very similar lifetimes).",
-                                      ha='center', fontsize=9, style='italic', color='#555555', wrap=True)
+                        fig_corr.suptitle("Parameter Identifiability & Correlation", fontsize=15, fontweight='bold', y=0.955)
+                        fig_corr.text(0.5, 0.905,
+                                      "Values near \u00b11 indicate two parameters cannot be determined independently "
+                                      "from the data (e.g. strongly coupled lifetimes).",
+                                      ha='center', fontsize=9, style='italic', color='#555555')
 
                         _add_footer(fig_corr)
                         pdf.savefig(fig_corr)
 
                     # ==========================================================
-                    # PÁGINA — MAPAS 2D COMPARATIVOS
+                    # PÁGINA — MAPAS 2D COMPARATIVOS (A4 Landscape)
                     # ==========================================================
                     fig2 = Figure(figsize=(11.69, 8.27))
                     FigureCanvasAgg(fig2)
@@ -3950,10 +4162,8 @@ class GlobalFitPanel(QDialog):
                     wl = getattr(self, '_wl_proc', self.WL)
                     td = getattr(self, '_td_proc', self.TD)
 
-                    # Más margen inferior: deja sitio de sobra para las etiquetas del eje X y
-                    # la barra de color, evitando el solapamiento visto en versiones anteriores.
-                    gs2 = gridspec.GridSpec(1, 3, figure=fig2, wspace=0.22,
-                                            left=0.07, right=0.965, top=0.88, bottom=0.30)
+                    gs2 = gridspec.GridSpec(1, 3, figure=fig2, wspace=0.18,
+                                            left=0.09, right=0.96, top=0.86, bottom=0.26)
 
                     ax1 = fig2.add_subplot(gs2[0, 0])
                     ax2 = fig2.add_subplot(gs2[0, 1], sharex=ax1, sharey=ax1)
@@ -3972,10 +4182,10 @@ class GlobalFitPanel(QDialog):
                     m2 = ax2.pcolormesh(wl, td, self.fit_fitres.T, cmap=cmap, shading='auto',
                                         vmin=v_min, vmax=v_max, rasterized=True)
 
-                    # Residuos: colormap divergente y límites simétricos centrados en 0 -- mucho
-                    # más legible que reutilizar 'jet' para una magnitud con signo.
                     res_vals = self.fit_resid.flatten()
                     r_abs = np.nanpercentile(np.abs(res_vals), 99)
+                    if r_abs <= 0:
+                        r_abs = 1e-12
                     r_min, r_max = -r_abs, r_abs
                     m3 = ax3.pcolormesh(wl, td, self.fit_resid.T, cmap='RdBu_r', shading='auto',
                                         vmin=r_min, vmax=r_max, rasterized=True)
@@ -3983,17 +4193,16 @@ class GlobalFitPanel(QDialog):
                     titles = ["1. Experimental Data", "2. Global Fit Model", "3. Residuals"]
                     for ax, title in zip([ax1, ax2, ax3], titles):
                         ax.set_title(title, pad=8)
-                        ax.set_xlabel("Wavelength (nm)")
+                        ax.set_xlabel(f"Spectral Axis ({wl_unit})")
                         if hasattr(self, 'yscale') and self.yscale == 'symlog':
-                            ax.set_yscale('symlog', linthresh=2)
+                            ax.set_yscale('symlog', linthresh=self._get_symlog_linthresh())
 
-                    ax1.set_ylabel("Delay (ps)")
+                    ax1.set_ylabel(f"Delay ({t_unit})")
                     plt.setp(ax2.get_yticklabels(), visible=False)
                     plt.setp(ax3.get_yticklabels(), visible=False)
 
-                    # Barras de color horizontales, claramente separadas del eje X (nunca se tocan)
-                    cax1 = fig2.add_axes([0.10, 0.115, 0.40, 0.028])
-                    cax2 = fig2.add_axes([0.60, 0.115, 0.365, 0.028])
+                    cax1 = fig2.add_axes([0.11, 0.105, 0.42, 0.028])
+                    cax2 = fig2.add_axes([0.62, 0.105, 0.34, 0.028])
 
                     cb1 = fig2.colorbar(m2, cax=cax1, orientation='horizontal')
                     cb1.set_label(r'$\Delta A$  (Data / Fit)')
@@ -4003,7 +4212,7 @@ class GlobalFitPanel(QDialog):
                     cb2.set_label('Residual')
                     cb2.ax.tick_params(labelsize=9)
 
-                    fig2.suptitle("2D Maps Comparison", fontsize=15, fontweight='bold', y=0.965)
+                    fig2.suptitle("2D Maps Comparison", fontsize=15, fontweight='bold', y=0.955)
                     _add_footer(fig2)
                     pdf.savefig(fig2)
 
@@ -4013,14 +4222,17 @@ class GlobalFitPanel(QDialog):
                     fig3 = Figure(figsize=(8.27, 11.69))
                     FigureCanvasAgg(fig3)
 
-                    # Si hay artefacto usamos 3 filas, si no, dividimos la hoja en 2
                     if use_art:
-                        ax_das = fig3.add_subplot(311)
-                        ax_art = fig3.add_subplot(312)
-                        ax_hist = fig3.add_subplot(313)
+                        gs3 = gridspec.GridSpec(3, 1, figure=fig3, hspace=0.44,
+                                                left=0.13, right=0.94, top=0.90, bottom=0.085)
+                        ax_das = fig3.add_subplot(gs3[0, 0])
+                        ax_art = fig3.add_subplot(gs3[1, 0])
+                        ax_hist = fig3.add_subplot(gs3[2, 0])
                     else:
-                        ax_das = fig3.add_axes([0.12, 0.55, 0.80, 0.35])
-                        ax_hist = fig3.add_axes([0.12, 0.08, 0.80, 0.35])
+                        gs3 = gridspec.GridSpec(2, 1, figure=fig3, hspace=0.36,
+                                                left=0.13, right=0.94, top=0.90, bottom=0.09)
+                        ax_das = fig3.add_subplot(gs3[0, 0])
+                        ax_hist = fig3.add_subplot(gs3[1, 0])
                     
                     colors = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b']
                     markers = ['o', 's', '^', 'D', 'v', 'p']
@@ -4038,28 +4250,27 @@ class GlobalFitPanel(QDialog):
                             tau_val = self.extracted_taus[n]
                             err_tau = self.extracted_errtaus[n] if (self.extracted_errtaus is not None and not np.isnan(self.extracted_errtaus[n])) else 0.0
                             beta_val = getattr(self, 'extracted_betas', [1.0]*self.numExp)[n]
-                            lbl = rf"$\tau_{{{n+1}}}$ = {tau_val:.2f} $\pm$ {err_tau:.2f} ps ($\beta$ = {beta_val:.2f})"
+                            lbl = rf"$\tau_{{{n+1}}}$ = {tau_val:.3g} $\pm$ {err_tau:.2g} {t_unit} ($\beta$ = {beta_val:.2f})"
                         else:
                             tau_val = self.extracted_taus[n]
                             err_tau = self.extracted_errtaus[n] if (self.extracted_errtaus is not None and not np.isnan(self.extracted_errtaus[n])) else 0.0
-                            lbl = rf"$\tau_{{{n+1}}}$ = {tau_val:.2f} $\pm$ {err_tau:.2f} ps"
+                            lbl = rf"$\tau_{{{n+1}}}$ = {tau_val:.3g} $\pm$ {err_tau:.2g} {t_unit}"
 
                         if self.errAs is not None:
                             err_y = np.nan_to_num(self.errAs[n])
                             ax_das.errorbar(wl, self.As[n], yerr=err_y, label=lbl, color=color,
-                                            fmt=f'-{marker}', markersize=5, capsize=3.5, elinewidth=1.1,
-                                            markeredgewidth=0.8)
+                                            fmt=f'-{marker}', markersize=4.5, capsize=3.0, elinewidth=1.0,
+                                            markeredgewidth=0.7)
                         else:
-                            ax_das.plot(wl, self.As[n], f'-{marker}', label=lbl, color=color, markersize=5)
+                            ax_das.plot(wl, self.As[n], f'-{marker}', label=lbl, color=color, markersize=4.5)
 
-                    ax_das.set_xlabel("Wavelength (nm)")
+                    ax_das.set_xlabel(f"Spectral Axis ({wl_unit})")
                     ax_das.set_ylabel(r"Amplitude ($\Delta A$)")
                     ax_das.set_title("Species / Decay Associated Spectra (SAS / DAS)")
-                    ax_das.legend(fontsize=9.5, loc='best')
+                    ax_das.legend(fontsize=9, loc='best')
                     ax_das.axhline(0, color='k', linestyle='--', linewidth=1.0, alpha=0.5)
                     ax_das.grid(True, **GRID_KW)
 
-                    # Dibujar Artefacto (Si existe)
                     if use_art and getattr(self, 'Artifact_Spectra', None) is not None:
                         art_mode = self._get_artifact_mode()
                         if art_mode == 'raman':
@@ -4073,47 +4284,45 @@ class GlobalFitPanel(QDialog):
                         for i, lbl in enumerate(labels):
                             ax_art.plot(wl, self.Artifact_Spectra[i], '-', color=art_colors[i], lw=2, label=lbl)
 
-                        ax_art.set_xlabel("Wavelength (nm)")
+                        ax_art.set_xlabel(f"Spectral Axis ({wl_unit})")
                         ax_art.set_ylabel("Amplitude")
                         ax_art.set_title("Coherent Artifact Spectra")
-                        ax_art.legend(fontsize=9.5)
+                        ax_art.legend(fontsize=9)
                         ax_art.axhline(0, color='k', linestyle='--', linewidth=1.0, alpha=0.5)
                         ax_art.grid(True, **GRID_KW)
                         
-                    # --- NUEVO: Histograma de Residuales ---
                     res_flat = self.fit_resid.flatten()
-                    res_flat = res_flat[~np.isnan(res_flat)] # Por seguridad
+                    res_flat = res_flat[~np.isnan(res_flat)]
                     
-                    ax_hist.hist(res_flat, bins=100, density=True, color='#B0C4DE', edgecolor='#778899', alpha=0.7)
+                    ax_hist.hist(res_flat, bins=80, density=True, color='#B0C4DE', edgecolor='#778899', alpha=0.7)
                     
-                    # Dibujar curva de Gauss ideal
                     mu, std = np.mean(res_flat), np.std(res_flat)
-                    x_pdf = np.linspace(np.min(res_flat), np.max(res_flat), 200)
-                    y_pdf = (1 / (std * np.sqrt(2 * np.pi))) * np.exp(-0.5 * ((x_pdf - mu) / std)**2)
-                    ax_hist.plot(x_pdf, y_pdf, 'r-', lw=2, label=f'Ideal Gaussian\n$\mu$={mu:.2e}, $\sigma$={std:.2e}')
+                    if std > 0:
+                        x_pdf = np.linspace(np.min(res_flat), np.max(res_flat), 200)
+                        y_pdf = (1.0 / (std * np.sqrt(2 * np.pi))) * np.exp(-0.5 * ((x_pdf - mu) / std)**2)
+                        ax_hist.plot(x_pdf, y_pdf, 'r-', lw=2, label=rf'Ideal Gaussian ($\mu$={mu:.2e}, $\sigma$={std:.2e})')
                     
                     ax_hist.set_title("Residuals Distribution (White Noise Check)", fontsize=11, fontweight='bold')
-                    ax_hist.set_xlabel("Residual Value (ΔA)")
+                    ax_hist.set_xlabel(r"Residual Value ($\Delta A$)")
                     ax_hist.set_ylabel("Density")
-                    ax_hist.legend(fontsize=9)
+                    ax_hist.legend(fontsize=8.5)
                     ax_hist.grid(True, **GRID_KW)
 
-                    fig3.suptitle("Spectral Analysis & Residuals Diagnostics", fontsize=15, fontweight='bold', y=0.975)
-                    if use_art:
-                        fig3.tight_layout(rect=[0.03, 0.04, 0.97, 0.955], pad=2.5)
+                    fig3.suptitle("Spectral Analysis & Residuals Diagnostics", fontsize=15, fontweight='bold', y=0.965)
                     _add_footer(fig3)
                     pdf.savefig(fig3)
                     
-                    
                     # ==========================================================
-                    # PÁGINA — CINÉTICAS REPRESENTATIVAS
+                    # PÁGINA — CINÉTICAS REPRESENTATIVAS (2x2 GridSpec limpio)
                     # ==========================================================
                     fig4 = Figure(figsize=(8.27, 11.69))
                     FigureCanvasAgg(fig4)
 
+                    gs4 = gridspec.GridSpec(2, 2, figure=fig4, hspace=0.36, wspace=0.34,
+                                            left=0.13, right=0.95, top=0.90, bottom=0.09)
                     n_wls = len(wl)
                     indices_test = [int(n_wls * 0.2), int(n_wls * 0.4), int(n_wls * 0.6), int(n_wls * 0.8)]
-                    axs_kin = [fig4.add_subplot(2, 2, i + 1) for i in range(4)]
+                    axs_kin = [fig4.add_subplot(gs4[i // 2, i % 2]) for i in range(4)]
 
                     for idx_ax, w_idx in enumerate(indices_test):
                         ax = axs_kin[idx_ax]
@@ -4124,23 +4333,21 @@ class GlobalFitPanel(QDialog):
                         ax.plot(td, y_exp, 'o', color='#1f77b4', markersize=3, alpha=0.55, label='Data')
                         ax.plot(td, y_fit, '-', color='#d62728', linewidth=1.8, label='Fit')
 
-                        ax.set_title(f"Kinetics @ {target_wl:.1f} nm", fontsize=11)
-                        ax.set_xlabel("Delay (ps)")
+                        ax.set_title(f"Kinetics @ {target_wl:.3g} {wl_unit}", fontsize=10.5)
+                        ax.set_xlabel(f"Delay ({t_unit})")
                         ax.set_ylabel(r"$\Delta A$")
-                        ax.set_xscale('symlog', linthresh=1.0)
+                        ax.set_xscale('symlog', linthresh=self._get_symlog_linthresh())
+                        ax.ticklabel_format(axis='y', style='sci', scilimits=(-3, 3), useMathText=True)
                         ax.grid(True, which="both", **GRID_KW)
                         ax.legend(fontsize=8.5)
 
-                    fig4.suptitle("Representative Kinetic Traces (Data vs Fit)", fontsize=15, fontweight='bold', y=0.975)
-                    fig4.tight_layout(rect=[0.04, 0.04, 0.97, 0.94], pad=2.0)
-                    fig4.subplots_adjust(hspace=0.32, wspace=0.30)
+                    fig4.suptitle("Representative Kinetic Traces (Data vs Fit)", fontsize=15, fontweight='bold', y=0.965)
                     _add_footer(fig4)
                     pdf.savefig(fig4)
                     
                     # ==========================================================
                     # PÁGINA 5 — SVD (SINGULAR VALUE DECOMPOSITION)
                     # ==========================================================
-                    # Nos aseguramos de calcular el SVD si el usuario no hizo clic en el botón antes
                     if (not hasattr(self, 'svd_s') or self.svd_s is None or 
                         self.svd_U.shape[0] != len(wl) or self.svd_V.shape[0] != len(td)):
                         
@@ -4148,28 +4355,27 @@ class GlobalFitPanel(QDialog):
                         self.svd_U = U_svd
                         self.svd_s = s_svd
                         self.svd_V = Vh_svd.T
-        
 
                     fig5 = Figure(figsize=(8.27, 11.69))
                     FigureCanvasAgg(fig5)
                     
-                    gs_svd = gridspec.GridSpec(3, 1, figure=fig5, hspace=0.35, left=0.12, right=0.92, top=0.90, bottom=0.08)
+                    gs_svd = gridspec.GridSpec(3, 1, figure=fig5, hspace=0.46, left=0.13, right=0.94, top=0.90, bottom=0.085)
                     ax_scree = fig5.add_subplot(gs_svd[0, 0])
                     ax_uspec = fig5.add_subplot(gs_svd[1, 0])
                     ax_vtkin = fig5.add_subplot(gs_svd[2, 0])
 
                     n_comp = min(len(self.svd_s), 10)
-                    n_show = self.numExp 
+                    n_show = n_comp_disp
                     
                     # 1. Scree Plot
                     ax_scree.semilogy(range(1, n_comp + 1), self.svd_s[:n_comp], 'o-', color='#d62728', markersize=6, lw=1.5)
                     ax_scree.axvline(n_show + 0.5, color='k', linestyle='--', alpha=0.5, label=f'Chosen Cutoff ({n_show} components)')
                     ax_scree.set_title("SVD: Singular Values (Scree Plot)", fontsize=11, fontweight='bold')
-                    ax_scree.set_ylabel("Singular Value (Log Scale)")
+                    ax_scree.set_ylabel("Singular Value (Log)")
                     ax_scree.set_xlabel("Component Index")
                     ax_scree.set_xticks(range(1, n_comp + 1))
                     ax_scree.grid(True, which="both", **GRID_KW)
-                    ax_scree.legend()
+                    ax_scree.legend(fontsize=8.5)
 
                     # 2. Spectral Components
                     cmap_svd = plt.get_cmap("tab10")
@@ -4180,11 +4386,11 @@ class GlobalFitPanel(QDialog):
                         lbl = f"Comp {i+1}" + (" (Noise?)" if i >= n_show else "")
                         ax_uspec.plot(wl, self.svd_U[:, i], color=c, linestyle=ls, linewidth=lw, label=lbl)
                     
-                    ax_uspec.set_title(f"SVD: First {min(n_show + 1, len(self.svd_s))} Spectral Components (Left Singular Vectors)", fontsize=11, fontweight='bold')
-                    ax_uspec.set_xlabel("Wavelength (nm)")
+                    ax_uspec.set_title(f"SVD: First {min(n_show + 1, len(self.svd_s))} Spectral Components (U)", fontsize=11, fontweight='bold')
+                    ax_uspec.set_xlabel(f"Spectral Axis ({wl_unit})")
                     ax_uspec.set_ylabel("Amplitude")
                     ax_uspec.axhline(0, color='k', linestyle='-', alpha=0.3, lw=1)
-                    ax_uspec.legend(fontsize=9, loc='best')
+                    ax_uspec.legend(fontsize=8.5, loc='best')
                     ax_uspec.grid(True, **GRID_KW)
 
                     # 3. Temporal Components
@@ -4195,17 +4401,16 @@ class GlobalFitPanel(QDialog):
                         lbl = f"Comp {i+1}" + (" (Noise?)" if i >= n_show else "")
                         ax_vtkin.plot(td, self.svd_V[:, i], color=c, linestyle=ls, linewidth=lw, label=lbl)
                     
-                    ax_vtkin.set_title(f"SVD: First {min(n_show + 1, len(self.svd_s))} Temporal Components (Right Singular Vectors)", fontsize=11, fontweight='bold')
-                    ax_vtkin.set_xlabel("Delay (ps)")
+                    ax_vtkin.set_title(f"SVD: First {min(n_show + 1, len(self.svd_s))} Temporal Components (V)", fontsize=11, fontweight='bold')
+                    ax_vtkin.set_xlabel(f"Delay ({t_unit})")
                     ax_vtkin.set_ylabel("Amplitude")
                     if hasattr(self, 'yscale') and self.yscale == 'symlog':
-                        # Le ponemos linthresh 1.0 para que la visualización del SVD sea estándar
-                        ax_vtkin.set_xscale('symlog', linthresh=1.0) 
+                        ax_vtkin.set_xscale('symlog', linthresh=self._get_symlog_linthresh()) 
                     ax_vtkin.axhline(0, color='k', linestyle='-', alpha=0.3, lw=1)
-                    ax_vtkin.legend(fontsize=9, loc='best')
+                    ax_vtkin.legend(fontsize=8.5, loc='best')
                     ax_vtkin.grid(True, which='both', **GRID_KW)
 
-                    fig5.suptitle("Singular Value Decomposition (SVD) Analysis", fontsize=15, fontweight='bold', y=0.975)
+                    fig5.suptitle("Singular Value Decomposition (SVD) Analysis", fontsize=15, fontweight='bold', y=0.965)
                     _add_footer(fig5)
                     pdf.savefig(fig5)
                     
@@ -4348,7 +4553,7 @@ class GlobalFitPanel(QDialog):
             ax_res.set_xlabel("Wavelength (nm)")
             ax_res.set_ylabel("Delay (ps)")
             if hasattr(self, 'yscale') and self.yscale == 'symlog':
-                 ax_res.set_yscale('symlog', linthresh=2)
+                 ax_res.set_yscale('symlog', linthresh=self._get_symlog_linthresh())
             fig_res.tight_layout()
             try: fig_res.savefig(os.path.join(outdir, "Residuals_Map.png"), dpi=300)
             except: pass

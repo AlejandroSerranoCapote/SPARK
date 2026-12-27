@@ -13,9 +13,24 @@ from PyQt5.QtWidgets import (QMainWindow, QWidget, QDialog, QVBoxLayout, QHBoxLa
                              QApplication)
 from PyQt5.QtCore import Qt, QEvent
 
-from spark.core.chirp import fit_t0, apply_t0_correction_nonlinear, apply_t0_correction_poly, t0_model
+from spark.core.chirp import (
+    fit_t0,
+    detect_chirp_points,
+    cauchy_t0_model,
+    apply_t0_correction_cauchy,
+    apply_t0_correction_nonlinear,
+    apply_t0_correction_poly,
+    t0_model,
+)
 from spark.data.importer import load_data
 from .global_fit_class_gui import GlobalFitPanel 
+from .dialogs import (
+    BackgroundCorrectorDialog,
+    EraseNoisyPeaksDialog,
+    AutoChirpDialog,
+    subtract_background_from_matrix,
+    erase_noisy_peaks_in_matrix,
+)
 from spark.data.dataset import SpectroscopyDataset
 
 MODULES_STYLESHEET = """
@@ -103,7 +118,11 @@ class ManualChirpDialog(QDialog):
         
         # Selección del modelo
         self.combo_mode = QComboBox()
-        self.combo_mode.addItems(["nonlinear (a, b, c, d)", "poly (c4, c3, c2, c1, c0)"])
+        self.combo_mode.addItems([
+            "cauchy (c0, c1, c2, c3)",
+            "nonlinear (a, b, c, d)",
+            "poly (c4, c3, c2, c1, c0)",
+        ])
         layout.addWidget(QLabel("<b>Model Type:</b>"))
         layout.addWidget(self.combo_mode)
         
@@ -144,10 +163,12 @@ class ManualChirpDialog(QDialog):
                 params = []
                 for line in lines:
                     if "Fit method:" in line:
-                        if "poly" in line:
-                            self.combo_mode.setCurrentIndex(1)
-                        else:
+                        if "cauchy" in line:
                             self.combo_mode.setCurrentIndex(0)
+                        elif "poly" in line:
+                            self.combo_mode.setCurrentIndex(2)
+                        else:
+                            self.combo_mode.setCurrentIndex(1)
                     elif "=" in line:
                         # Extraer el valor numérico a la derecha del igual
                         val = float(line.split("=")[1].strip())
@@ -208,6 +229,13 @@ class FLUPSAnalyzer(QMainWindow):
         self.cid_draw = None 
         self._is_drawing = False
 
+        # Background corrector & noisy peak eraser state (shared with TASAnalyzer)
+        self._raw_data_backup = None
+        self._bg_config = None
+        self._peak_ops = []
+        self._rect_selector = None
+        self._last_clean_count = 0
+
         # --- UI Widgets ---
         self.btn_load = QPushButton("Load CSV")
         self.btn_load.setObjectName("BtnGreen")
@@ -220,6 +248,16 @@ class FLUPSAnalyzer(QMainWindow):
         self.btn_remove_fringe = QPushButton("Remove Pump Fringe")
         self.btn_remove_fringe.clicked.connect(self.remove_pump_fringe)
         self.btn_remove_fringe.setEnabled(True)
+
+        self.btn_bg_correct = QPushButton("Background Corrector")
+        self.btn_bg_correct.setToolTip("Subtract pre-t0 background spectrum from all delays")
+        self.btn_bg_correct.clicked.connect(self.open_background_corrector)
+        self.btn_bg_correct.setEnabled(False)
+
+        self.btn_erase_peaks = QPushButton("Erase Noisy Peaks")
+        self.btn_erase_peaks.setToolTip("Auto-remove spikes/cosmic rays or erase noisy spectral/temporal peaks")
+        self.btn_erase_peaks.clicked.connect(self.open_erase_noisy_peaks)
+        self.btn_erase_peaks.setEnabled(False)
         
         self.label_status = QLabel("No file loaded")
     
@@ -322,6 +360,10 @@ class FLUPSAnalyzer(QMainWindow):
         h_load.addWidget(self.label_status, stretch=1)
         v_data.addLayout(h_load)
         v_data.addWidget(self.btn_remove_fringe)
+        h_clean = QHBoxLayout()
+        h_clean.addWidget(self.btn_bg_correct)
+        h_clean.addWidget(self.btn_erase_peaks)
+        v_data.addLayout(h_clean)
         self.left_layout.addWidget(gb_data)
         
         # 2. Data Cropping (AQUÍ CREAMOS LOS CONTROLES DE NUEVO)
@@ -383,8 +425,8 @@ class FLUPSAnalyzer(QMainWindow):
         v_chirp.addLayout(h_tools1)
         
         self.combo_model = QComboBox()
-        self.combo_model.addItems(["Polynomial", "Non linear"])
-        self.combo_model.setCurrentIndex(1)
+        self.combo_model.addItems(["Sellmeier / Cauchy", "Polynomial", "Non linear"])
+        self.combo_model.setCurrentIndex(0)
         
         h_model = QHBoxLayout()
         h_model.addWidget(QLabel("Model:"))
@@ -655,30 +697,207 @@ class FLUPSAnalyzer(QMainWindow):
         # Modify data directly
         data_target[posl1:posl2, :] = 1e-10
     
-        # Refresh map to see the effect
-        if getattr(self, "showing_corrected", False):
-            self.toggle_corrected_map()  # re-show corrected map
-        else:
-            self.plot_map()  # re-show original map
+        # Refresh visible slice and redraw map
+        self.update_wl_range()
     
         QMessageBox.information(
             self, "Pump fringe removed",
             f"Fringe at {sWl} ± {wisWL/2} nm has been set to near-zero."
         )
 
+    # ------------------------------------------------------------------
+    # BACKGROUND CORRECTOR & NOISY PEAK ERASER (SHARED WITH TAS)
+    # ------------------------------------------------------------------
+    def _apply_cleaning_pipeline(self):
+        """Re-applies background subtraction and peak-erasing ops cleanly from raw backup."""
+        if self.data is None:
+            return 0
+        if self._raw_data_backup is None:
+            self._raw_data_backup = self.data.copy()
+
+        cleaned = self._raw_data_backup.copy()
+        last_count = 0
+
+        if self._bg_config is not None:
+            cleaned, _, _ = subtract_background_from_matrix(
+                cleaned, self.TD,
+                mode=self._bg_config.get('mode', 'n_pts'),
+                n_pts=self._bg_config.get('n_pts', 5),
+                t_min=self._bg_config.get('t_min'),
+                t_max=self._bg_config.get('t_max'),
+            )
+
+        for op in self._peak_ops:
+            cleaned, last_count = erase_noisy_peaks_in_matrix(
+                cleaned, self.WL, self.TD,
+                mode=op.get('mode', 'auto_spikes'),
+                sigma=op.get('sigma', 5.0),
+                kernel=op.get('kernel', 3),
+                wl_min=op.get('wl_min'),
+                wl_max=op.get('wl_max'),
+                t_min=op.get('t_min'),
+                t_max=op.get('t_max'),
+                fill_method=op.get('fill_method', 'interpolate'),
+            )
+
+        self.data = cleaned
+        if self.dataset is not None:
+            self.dataset.data = cleaned
+
+        # If a chirp correction was already computed, also update corrected data if shown
+        if getattr(self, "data_corrected", None) is not None and getattr(self, "result_fit", None) is not None:
+            try:
+                method = self.result_fit.get('method', '')
+                popt = self.result_fit.get('popt')
+                if popt is not None:
+                    if method == 'cauchy':
+                        corr, _ = apply_t0_correction_cauchy(popt, self.WL, self.TD, cleaned)
+                    elif method == 'nonlinear':
+                        corr, _ = apply_t0_correction_nonlinear(popt, self.WL, self.TD, cleaned)
+                    else:
+                        corr, _ = apply_t0_correction_poly(popt, self.WL, self.TD, cleaned)
+                    self.data_corrected = corr
+                    if getattr(self, "dataset_corrected", None) is not None:
+                        self.dataset_corrected.data = corr
+            except Exception:
+                pass
+
+        # Refresh self.data_visible from cleaned data and redraw map
+        self.update_wl_range()
+
+        if hasattr(self, "global_fit_panel") and self.global_fit_panel is not None:
+            try:
+                self.global_fit_panel.update_from_parent()
+            except Exception:
+                pass
+
+        self._last_clean_count = last_count
+        return last_count
+
+    def open_background_corrector(self):
+        """Opens the Background Corrector dialog and applies/resets pre-t0 subtraction."""
+        if self.data is None or self.TD is None:
+            QMessageBox.warning(self, "No data", "Load data first.")
+            return
+
+        dlg = BackgroundCorrectorDialog(self.TD, parent=self)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+
+        cfg = dlg.get_config()
+        action = cfg.get('action')
+        try:
+            if action == 'reset':
+                self._bg_config = None
+                self._apply_cleaning_pipeline()
+                QMessageBox.information(self, "Background Reset", "Background correction has been removed.")
+            elif action == 'apply':
+                self._bg_config = cfg
+                self._apply_cleaning_pipeline()
+                if cfg.get('mode') == 'n_pts':
+                    msg = f"Background subtracted using the first {cfg['n_pts']} delay points."
+                else:
+                    msg = f"Background subtracted using delay range [{cfg['t_min']:g}, {cfg['t_max']:g}]."
+                QMessageBox.information(self, "Background Applied", msg)
+        except Exception as e:
+            self._bg_config = None
+            QMessageBox.critical(self, "Background Error", str(e))
+
+    def open_erase_noisy_peaks(self):
+        """Opens the Erase Noisy Peaks dialog (auto despike, spectral band, or interactive map box)."""
+        if self.data is None or self.WL is None or self.TD is None:
+            QMessageBox.warning(self, "No data", "Load data first.")
+            return
+
+        dlg = EraseNoisyPeaksDialog(self.WL, self.TD, parent=self)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+
+        cfg = dlg.get_config()
+        action = cfg.get('action')
+
+        if action == 'restore':
+            self._peak_ops = []
+            self._bg_config = None
+            if hasattr(self, 'pump_mask'):
+                self.pump_mask = None
+            self._apply_cleaning_pipeline()
+            QMessageBox.information(self, "Data Restored", "All peak erasures and background corrections have been cleared.")
+            return
+
+        if action == 'select_box':
+            self._start_box_peak_selection(cfg)
+            return
+
+        if action == 'apply':
+            self._peak_ops.append(cfg)
+            n_mod = self._apply_cleaning_pipeline()
+            QMessageBox.information(
+                self, "Noisy Peaks Erased",
+                f"Cleaning applied ({cfg.get('mode')}). Modified {n_mod} pixel(s)."
+            )
+
+    def _start_box_peak_selection(self, base_cfg):
+        """Activates an interactive RectangleSelector on the 2D map to erase a user-drawn peak box."""
+        from matplotlib.widgets import RectangleSelector
+
+        if not hasattr(self, 'ax_map') or self.ax_map is None:
+            QMessageBox.warning(self, "Plot Map First", "Please plot the 2D map before selecting a region.")
+            return
+
+        # Clear any previous selector
+        if getattr(self, '_rect_selector', None) is not None:
+            try:
+                self._rect_selector.set_active(False)
+            except Exception:
+                pass
+            self._rect_selector = None
+
+        self.label_status.setText("Drag a box on the 2D map over the noisy peak...")
+
+        def _on_select(eclick, erelease):
+            if eclick.xdata is None or erelease.xdata is None or eclick.ydata is None or erelease.ydata is None:
+                return
+            wl_lo, wl_hi = sorted([float(eclick.xdata), float(erelease.xdata)])
+            t_lo, t_hi = sorted([float(eclick.ydata), float(erelease.ydata)])
+
+            if self._rect_selector is not None:
+                self._rect_selector.set_active(False)
+                self._rect_selector = None
+
+            op = dict(base_cfg)
+            op['mode'] = 'box'
+            op['wl_min'] = wl_lo
+            op['wl_max'] = wl_hi
+            op['t_min'] = t_lo
+            op['t_max'] = t_hi
+            self._peak_ops.append(op)
+            n_mod = self._apply_cleaning_pipeline()
+            self.label_status.setText(f"Erased peak box ({n_mod} px)")
+
+        self._rect_selector = RectangleSelector(
+            self.ax_map, _on_select,
+            useblit=False,
+            button=[1],
+            minspanx=1e-6, minspany=1e-6,
+            spancoords='data',
+            interactive=False,
+        )
+        self.canvas.draw_idle()
+
     def load_file(self):
-        """Loads the data file, cleans it, and creates a SpectroscopyDataset object."""
-        # Select CSV or data.txt
+        """Loads the data file (.csv, .ufs, .txt, .dat), cleans it, and creates a SpectroscopyDataset object."""
+        # Select CSV, UFS, or data.txt
         file_path, _ = QFileDialog.getOpenFileName(
-            self, "Select CSV or Data File", "", 
-            "CSV Files (*.csv);;Data Files (*.txt *.dat)"
+            self, "Select Data File", "", 
+            "All Supported (*.csv *.ufs *.txt *.dat);;Ultrafast Systems (*.ufs);;CSV Files (*.csv);;Data Files (*.txt *.dat)"
         )
         if not file_path:
             return
     
         try:
             # Load data
-            if file_path.endswith(".csv"):
+            if file_path.lower().endswith((".csv", ".ufs")):
                 data, wl, td = load_data(auto_path=file_path)
             else:
                 wl_path, _ = QFileDialog.getOpenFileName(self, "Select Wavelength File", "", "Text Files (*.txt)")
@@ -704,6 +923,9 @@ class FLUPSAnalyzer(QMainWindow):
             self.WL = self.dataset.wl
             self.TD = self.dataset.td
             self.data = self.dataset.data
+            self._raw_data_backup = self.data.copy()
+            self._bg_config = None
+            self._peak_ops = []
             
             self.file_path = file_path
 
@@ -727,6 +949,8 @@ class FLUPSAnalyzer(QMainWindow):
             self.btn_fit.setEnabled(True)
             self.btn_auto_chirp.setEnabled(True)
             self.btn_manual_chirp.setEnabled(True)
+            self.btn_bg_correct.setEnabled(True)
+            self.btn_erase_peaks.setEnabled(True)
             
             # Update sliders
             nwl = len(self.dataset.wl)
@@ -999,6 +1223,8 @@ class FLUPSAnalyzer(QMainWindow):
 
     def on_click_map(self, event):
         """Registers points on the map (left adds, right deletes last) and updates cuts."""
+        if getattr(self, '_rect_selector', None) is not None and self._rect_selector.active:
+            return
         if event.inaxes != self.ax_map:
             return
         x, y = event.xdata, event.ydata
@@ -1055,6 +1281,8 @@ class FLUPSAnalyzer(QMainWindow):
             event: The matplotlib mouse motion event.
         """
             
+        if getattr(self, '_rect_selector', None) is not None and self._rect_selector.active:
+            return
         # If no cache or not on the axis, exit
         if self.bg_cache is None or self.data is None: 
             return
@@ -1106,10 +1334,13 @@ class FLUPSAnalyzer(QMainWindow):
 
         w_points = np.array([p['x'] for p in self.clicked_points])
         t0_points = np.array([p['y'] for p in self.clicked_points])
+        weights = np.array([p.get('w', 1.0) for p in self.clicked_points])
 
         texto_modelo = self.combo_model.currentText()
         
-        if texto_modelo == "Polynomial":
+        if "Cauchy" in texto_modelo or "Sellmeier" in texto_modelo:
+            mode = 'cauchy'
+        elif texto_modelo == "Polynomial":
             mode = 'poly'
         elif texto_modelo == "Non linear":
             mode = 'nonlinear'
@@ -1118,7 +1349,7 @@ class FLUPSAnalyzer(QMainWindow):
         
         # Attempt the fit
         try:
-            result = fit_t0(w_points, t0_points, self.WL, self.TD, self.data, mode=mode)
+            result = fit_t0(w_points, t0_points, self.WL, self.TD, self.data, mode=mode, weights=weights)
         except Exception as e:
             QMessageBox.critical(self, "Error de ajuste t₀", str(e))
             return
@@ -1126,13 +1357,17 @@ class FLUPSAnalyzer(QMainWindow):
         self.result_fit = result
         self.data_corrected = result['corrected']
 
-        # draw fit curve on main map
+        # draw fit curve on main map without expanding cropped xlim/ylim
         if self.fit_line_artist is not None:
             try:
                 self.fit_line_artist.remove()
             except Exception:
                 pass
+        current_xlim = self.ax_map.get_xlim()
+        current_ylim = self.ax_map.get_ylim()
         self.fit_line_artist, = self.ax_map.plot(result['fit_x'], result['fit_y'], 'r-', lw=2, label="t₀ fit")
+        self.ax_map.set_xlim(current_xlim)
+        self.ax_map.set_ylim(current_ylim)
         self.ax_map.legend()
         self.canvas.draw_idle()
 
@@ -1178,6 +1413,8 @@ class FLUPSAnalyzer(QMainWindow):
             f.write("Fit parameters:\n")
             if method.startswith('poly'):
                 names = ['c4', 'c3', 'c2', 'c1', 'c0']
+            elif method == 'cauchy':
+                names = ['c0', 'c1', 'c2', 'c3']
             else:
                 names = ['a', 'b', 'c', 'd']
             for name, val in zip(names, popt):
@@ -1190,16 +1427,19 @@ class FLUPSAnalyzer(QMainWindow):
 
     def auto_fit_chirp(self):
         """
-        Automatically detects t0 using Gaussian smoothing and a strict 
-        Global Intensity Threshold to reject dead spectral zones.
+        Robust Auto-Chirp detection using derivative/half-max/peak rising-edge analysis,
+        SNR weighting, and MAD outlier rejection against a Sellmeier/Cauchy curve.
         """
         if self.data is None:
             QMessageBox.warning(self, "No data", "Load data first.")
             return
 
-        from scipy.ndimage import gaussian_filter1d
+        dlg = AutoChirpDialog(self.TD, parent=self)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        cfg = dlg.get_config()
 
-        # 1. Usar región visible
+        # Use visible spectral region
         if hasattr(self, 'WL_visible') and self.WL_visible is not None:
             wl_array = self.WL_visible
             data_array = self.data_visible
@@ -1207,73 +1447,61 @@ class FLUPSAnalyzer(QMainWindow):
             wl_array = self.WL
             data_array = self.data
 
-        # 2. Definir ventana de búsqueda
-        global_max_idx = np.unravel_index(np.nanargmax(data_array), data_array.shape)
-        global_t_max = self.TD[global_max_idx[1]]
-        t_search_max = global_t_max + 3.0 
-        valid_td_mask = self.TD <= t_search_max
+        det = detect_chirp_points(
+            wl_array, self.TD, data_array,
+            method=cfg['method'],
+            t_min=cfg['t_min'],
+            t_max=cfg['t_max'],
+            threshold_pct=cfg['threshold_pct'],
+            smooth_wl=cfg['smooth_wl'],
+            outlier_sigma=cfg['outlier_sigma'],
+            max_points=cfg['max_points'],
+        )
 
-        # EL FILTRO MAESTRO: 15% del máximo absoluto de todo el mapa
-        global_max_val = np.nanmax(data_array)
-        global_threshold = global_max_val * 0.15 
-
-        w_points = []
-        t0_points = []
-
-        for i, wl in enumerate(wl_array):
-            raw_kinetics = data_array[i, :]
-            
-            # Suavizar para no pillar ruido de alta frecuencia
-            kinetics = gaussian_filter1d(raw_kinetics, sigma=2)
-
-            kinetics_valid = kinetics[valid_td_mask]
-            td_valid = self.TD[valid_td_mask]
-
-            if len(kinetics_valid) < 5: continue 
-
-            max_idx = np.argmax(kinetics_valid)
-            max_val = kinetics_valid[max_idx]
-
-            # LA CRIBADORA: Si esta lambda no tiene fuerza real comparada con el pico, fuera.
-            if max_val < global_threshold:
-                continue
-
-            target_val = max_val * 0.5
-            cross_idx = None
-            
-            for j in range(max_idx, 0, -1):
-                if kinetics_valid[j] >= target_val and kinetics_valid[j-1] < target_val:
-                    cross_idx = j
-                    break
-
-            if cross_idx is not None:
-                y1, y2 = kinetics_valid[cross_idx - 1], kinetics_valid[cross_idx]
-                t1, t2 = td_valid[cross_idx - 1], td_valid[cross_idx]
-
-                if y2 != y1: 
-                    t0_exact = t1 + (target_val - y1) * (t2 - t1) / (y2 - y1)
-                    w_points.append(wl)
-                    t0_points.append(t0_exact)
+        w_points = det['w_points']
+        t0_points = det['t0_points']
+        weights = det['weights']
+        n_rej = len(det['w_rejected'])
 
         if len(w_points) < 3:
-            QMessageBox.warning(self, "Auto-Chirp failed", "No clear signals found. Adjust sliders or lower the global threshold.")
+            QMessageBox.warning(
+                self, "Auto-Chirp failed",
+                "Fewer than 3 clean t₀ points were found.\n"
+                "Try lowering the signal threshold or manually specifying the delay window."
+            )
             return
 
-        # Limpiar y dibujar
-        self.clicked_points = [{'x': w, 'y': t} for w, t in zip(w_points, t0_points)]
-        
+        # Clear old point artists before drawing new ones
+        for p in getattr(self, 'clicked_points', []):
+            art = p.get('artist')
+            if art is not None:
+                try:
+                    art.remove()
+                except Exception:
+                    pass
+
+        self.clicked_points = [
+            {'x': float(w), 'y': float(t), 'w': float(wt)}
+            for w, t, wt in zip(w_points, t0_points, weights)
+        ]
+
         for p in self.clicked_points:
-            p['artist'], = self.ax_map.plot(p['x'], p['y'], 'wo', markeredgecolor='g', markersize=4, zorder=6)
+            p['artist'], = self.ax_map.plot(
+                p['x'], p['y'], 'wo', markeredgecolor='#10B981', markeredgewidth=1.3, markersize=5, zorder=6
+            )
         self.canvas.draw_idle()
 
-        # Llamar al fit
+        t_lo, t_hi = det['t_window']
         try:
-            reply = QMessageBox.question(self, 'Auto-Chirp Detection', 
-                                         f"Found {len(w_points)} clean t0 points.\nProceed to fit and correct?",
-                                         QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+            reply = QMessageBox.question(
+                self, 'Auto-Chirp Detection',
+                f"Detected {len(w_points)} clean t₀ points in [{t_lo:.2f}, {t_hi:.2f}] "
+                f"({n_rej} noisy outlier(s) rejected).\n\n"
+                "Proceed to fit and correct? (Choose 'No' to edit points on the map first.)",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes
+            )
             if reply == QMessageBox.Yes:
                 self.fit_t0_points()
-                
         except Exception as e:
             QMessageBox.critical(self, "Auto-Chirp Error", str(e))
             
@@ -1291,14 +1519,15 @@ class FLUPSAnalyzer(QMainWindow):
                 return
             
             # Validación de tamaño
+            if mode == 'cauchy' and len(params) not in (3, 4):
+                QMessageBox.warning(self, "Error", "Cauchy/Sellmeier model requires 3 or 4 parameters (c0, c1, c2[, c3]).")
+                return
             if mode == 'nonlinear' and len(params) != 4:
                 QMessageBox.warning(self, "Error", "Nonlinear model requires exactly 4 parameters (a, b, c, d).")
                 return
             if mode == 'poly' and len(params) != 5:
                 QMessageBox.warning(self, "Error", "Polynomial model requires exactly 5 parameters (c4, c3, c2, c1, c0).")
                 return
-            
-            
             
             try:
                 # Si estamos en modo TAS, recalcular la matriz base primero (resta de solvente)
@@ -1308,13 +1537,16 @@ class FLUPSAnalyzer(QMainWindow):
                 target_data = self.data
                     
                 # Aplicar la corrección
-                if mode == 'nonlinear':
+                fit_x = np.linspace(np.min(self.WL), np.max(self.WL), 400)
+                if mode == 'cauchy':
+                    corrected, t0_lambda = apply_t0_correction_cauchy(params, self.WL, self.TD, target_data)
+                    p4 = list(params) + [0.0] if len(params) == 3 else list(params)
+                    fit_y = cauchy_t0_model(fit_x, *p4)
+                elif mode == 'nonlinear':
                     corrected, t0_lambda = apply_t0_correction_nonlinear(params, self.WL, self.TD, target_data)
-                    fit_x = np.linspace(np.min(self.WL), np.max(self.WL), 400)
                     fit_y = t0_model(fit_x, *params)
                 else:
                     corrected, t0_lambda = apply_t0_correction_poly(params, self.WL, self.TD, target_data)
-                    fit_x = np.linspace(np.min(self.WL), np.max(self.WL), 400)
                     fit_y = np.polyval(params, fit_x)
                     
                 # Guardar el resultado en la app

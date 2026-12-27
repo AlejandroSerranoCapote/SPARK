@@ -305,7 +305,7 @@ class KMatrixModel:
             val_param = p_dict[label]
             
             if p_type == "tau":
-                k_val = 1.0 / max(val_param, 1e-12)
+                k_val = 1.0 / max(val_param, 1e-18)
                 K[idx_src, idx_src] -= k_val 
                 if tgt != "S0":
                     idx_tgt = self.states.index(tgt)
@@ -313,7 +313,7 @@ class KMatrixModel:
                     
             elif p_type == "gamma":
                 tau_total = tau_totals.get(src, 1.0)
-                k_total = 1.0 / max(tau_total, 1e-12)
+                k_total = 1.0 / max(tau_total, 1e-18)
                 k_via = val_param * k_total
                 
                 if tgt != "S0":
@@ -351,9 +351,11 @@ class KMatrixModel:
         eigenvalues = np.real(eigenvalues)
         taus_eff = np.zeros_like(eigenvalues)
         
+        t_span = max(float(np.max(t) - np.min(t)), 1e-18) if len(t) > 1 else 1.0
+        ev_tol = 1e-12 / t_span
         for i, ev in enumerate(eigenvalues):
-            if ev > -1e-12:
-                taus_eff[i] = 1e8
+            if ev > -ev_tol:
+                taus_eff[i] = max(1e8, 1e6 * t_span)
             else:
                 taus_eff[i] = -1.0 / ev
                 

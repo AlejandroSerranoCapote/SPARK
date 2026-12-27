@@ -10,6 +10,7 @@ from spark.core.chirp import fit_t0, apply_t0_correction_nonlinear, apply_t0_cor
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 # Importamos a su clase "padre"
 from spark.gui.flups import FLUPSAnalyzer
+from spark.gui.dialogs import subtract_background_from_matrix, erase_noisy_peaks_in_matrix
 from spark.data.dataset import SpectroscopyDataset
 
 class TASAnalyzer(FLUPSAnalyzer):
@@ -264,12 +265,16 @@ class TASAnalyzer(FLUPSAnalyzer):
     # ------------------------------------------------------------------
     def load_file(self):
         """
-        Loads both the measurement data and the corresponding solvent data,
+        Loads both the measurement data and the corresponding solvent data (.csv, .ufs, .txt, .dat),
         creating SpectroscopyDataset objects for both.
         """
+        from spark.data.importer import read_ufs_file
+
+        file_filter = "All Supported (*.csv *.ufs *.txt *.dat);;Ultrafast Systems (*.ufs);;CSV Files (*.csv);;Data Files (*.txt *.dat)"
+
         # --- Select measurement file ---
         file_path_medida, _ = QFileDialog.getOpenFileName(
-            self, "Select Measurement CSV", "", "CSV Files (*.csv);;Data Files (*.txt *.dat)"
+            self, "Select Measurement File", "", file_filter
         )
         if not file_path_medida or not os.path.exists(file_path_medida):
             self.label_status.setText(" No measurement file selected.")
@@ -281,8 +286,11 @@ class TASAnalyzer(FLUPSAnalyzer):
         self.results_dir = os.path.join(base_dir, f"{base_name}_results")
         os.makedirs(self.results_dir, exist_ok=True)
         
-        raw = pd.read_csv(file_path_medida, header=None, sep=None, engine='python').apply(pd.to_numeric, errors="coerce").dropna(how="any").values.astype(float)
-        temp_TD, temp_WL, temp_medida = raw[0, 1:], raw[1:, 0], raw[1:, 1:]
+        if file_path_medida.lower().endswith('.ufs'):
+            temp_medida, temp_WL, temp_TD, _ = read_ufs_file(file_path_medida)
+        else:
+            raw = pd.read_csv(file_path_medida, header=None, sep=None, engine='python').apply(pd.to_numeric, errors="coerce").dropna(how="any").values.astype(float)
+            temp_TD, temp_WL, temp_medida = raw[0, 1:], raw[1:, 0], raw[1:, 1:]
         temp_medida[np.isnan(temp_medida)] = 0
         
         # Clean duplicates and sort
@@ -299,15 +307,18 @@ class TASAnalyzer(FLUPSAnalyzer):
         
         # --- Select solvent file ---
         file_path_solvente, _ = QFileDialog.getOpenFileName(
-            self, "Select Solvent CSV", os.path.dirname(self.file_path), "CSV Files (*.csv);;Data Files (*.txt *.dat)"
+            self, "Select Solvent File", os.path.dirname(self.file_path), file_filter
         )
         
         if not file_path_solvente or not os.path.exists(file_path_solvente):
             self.label_status.setText(" No solvent file selected.")
             return
             
-        rawSol = pd.read_csv(file_path_solvente, header=None, sep=None, engine='python').apply(pd.to_numeric, errors="coerce").dropna(how="any").values.astype(float)
-        temp_TDSol, temp_WLSol, temp_solvente = rawSol[0, 1:], rawSol[1:, 0], rawSol[1:, 1:]
+        if file_path_solvente.lower().endswith('.ufs'):
+            temp_solvente, temp_WLSol, temp_TDSol, _ = read_ufs_file(file_path_solvente)
+        else:
+            rawSol = pd.read_csv(file_path_solvente, header=None, sep=None, engine='python').apply(pd.to_numeric, errors="coerce").dropna(how="any").values.astype(float)
+            temp_TDSol, temp_WLSol, temp_solvente = rawSol[0, 1:], rawSol[1:, 0], rawSol[1:, 1:]
         temp_solvente[np.isnan(temp_solvente)] = 0
         
         wl_sol, idx_wl_sol = np.unique(temp_WLSol, return_index=True)
@@ -344,6 +355,9 @@ class TASAnalyzer(FLUPSAnalyzer):
         self.showing_corrected = False
         self.fit_line_artist = None
         self.clicked_points = []
+        self._bg_config = None
+        self._peak_ops = []
+        self.pump_mask = None
         if hasattr(self, 'btn_show_corr'):
             self.btn_show_corr.setEnabled(False)
             self.btn_show_corr.setText("Show Corrected Map")
@@ -358,6 +372,8 @@ class TASAnalyzer(FLUPSAnalyzer):
         if hasattr(self, "btn_fit"): self.btn_fit.setEnabled(True)
         if hasattr(self, "btn_auto_chirp"): self.btn_auto_chirp.setEnabled(True)
         if hasattr(self, "btn_manual_chirp"): self.btn_manual_chirp.setEnabled(True)
+        if hasattr(self, "btn_bg_correct"): self.btn_bg_correct.setEnabled(True)
+        if hasattr(self, "btn_erase_peaks"): self.btn_erase_peaks.setEnabled(True)
         
         self.label_status.setText(f"TAS data loaded from: {os.path.basename(file_path_medida)}")
 
@@ -374,10 +390,11 @@ class TASAnalyzer(FLUPSAnalyzer):
     
         w_points = np.array([p['x'] for p in self.clicked_points])
         t0_points = np.array([p['y'] for p in self.clicked_points])
-        
+        weights = np.array([p.get('w', 1.0) for p in self.clicked_points])
         
         texto_modelo = self.combo_model.currentText()
-        if texto_modelo == "Polynomial": mode = 'poly'
+        if "Cauchy" in texto_modelo or "Sellmeier" in texto_modelo: mode = 'cauchy'
+        elif texto_modelo == "Polynomial": mode = 'poly'
         elif texto_modelo == "Non linear": mode = 'nonlinear'
         else: mode = 'auto'
     
@@ -385,7 +402,7 @@ class TASAnalyzer(FLUPSAnalyzer):
             self.update_am_sf() 
           
             from spark.core.chirp import fit_t0
-            result = fit_t0(w_points, t0_points, self.WL, self.TD, self.data, mode=mode)
+            result = fit_t0(w_points, t0_points, self.WL, self.TD, self.data, mode=mode, weights=weights)
         except Exception as e:
             from PyQt5.QtWidgets import QMessageBox
             QMessageBox.critical(self, "Fit error", str(e))
@@ -460,11 +477,16 @@ class TASAnalyzer(FLUPSAnalyzer):
     # MAP UPDATE AFTER SLIDERS
     # ------------------------------------------------------------------
     # In TASAnalyzer (replacing the current version)
+    def _apply_cleaning_pipeline(self):
+        """Re-applies TAS solvent subtraction together with background & peak-erasing ops."""
+        self.update_am_sf()
+        return getattr(self, '_last_clean_count', 0)
+
     def update_am_sf(self):
         """
         Recalculates the base TAS data by subtracting the interpolated 
-        solvent matrix scaled by Amplitude (AM) and shifted in time (SF).
-        Reads directly from the SpectroscopyDataset objects.
+        solvent matrix scaled by Amplitude (AM) and shifted in time (SF),
+        then applies any active background correction and peak-erasing operations.
         """
         if not hasattr(self, 'dataset_medida') or not hasattr(self, 'dataset_solvente'):
             return
@@ -489,8 +511,34 @@ class TASAnalyzer(FLUPSAnalyzer):
     
         # Base: measurement - solvent
         base_data = self.dataset_medida.data - solvente_interp
+
+        # Apply pre-t0 background correction if active
+        if getattr(self, '_bg_config', None) is not None:
+            base_data, _, _ = subtract_background_from_matrix(
+                base_data, self.dataset_medida.td,
+                mode=self._bg_config.get('mode', 'n_pts'),
+                n_pts=self._bg_config.get('n_pts', 5),
+                t_min=self._bg_config.get('t_min'),
+                t_max=self._bg_config.get('t_max'),
+            )
+
+        # Apply peak-erasing / despiking operations if active
+        last_count = 0
+        for op in getattr(self, '_peak_ops', []):
+            base_data, last_count = erase_noisy_peaks_in_matrix(
+                base_data, self.dataset_medida.wl, self.dataset_medida.td,
+                mode=op.get('mode', 'auto_spikes'),
+                sigma=op.get('sigma', 5.0),
+                kernel=op.get('kernel', 3),
+                wl_min=op.get('wl_min'),
+                wl_max=op.get('wl_max'),
+                t_min=op.get('t_min'),
+                t_max=op.get('t_max'),
+                fill_method=op.get('fill_method', 'interpolate'),
+            )
+        self._last_clean_count = last_count
     
-        # Apply mask if it exists
+        # Apply pump mask if it exists
         if self.pump_mask is not None:
             base_data[self.pump_mask] = 1e-10
         
@@ -734,7 +782,8 @@ class TASAnalyzer(FLUPSAnalyzer):
         """
         Ultra-fast update of subplots and cursors during mouse movement using Blitting.
         """
-       
+        if getattr(self, '_rect_selector', None) is not None and self._rect_selector.active:
+            return
         showing_corrected = getattr(self, "showing_corrected", False)
         active_data = self.data_corrected if showing_corrected and getattr(self, "data_corrected", None) is not None else self.data
         
