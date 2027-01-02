@@ -1,0 +1,25 @@
+# Python & build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+docs/_build/
+
+# Executables, archives & temporary files
+*.exe
+*.zip
+*.h5
+*.xps
+*.spec.bak
+scratch/
+Datos_Prueba/
+cut_treated_data*
+
+# NEVER commit credentials, tokens, or recovery codes!
+*TOKEN*
+*token*
+*Recovery*
+*recovery*
+*.env

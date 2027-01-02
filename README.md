@@ -4,6 +4,8 @@
             
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PyPI](https://img.shields.io/pypi/v/spark-spectroscopy?color=0073B7)](https://pypi.org/project/spark-spectroscopy/)
+[![CI Tests](https://github.com/AlejandroSerranoCapote/SPARK/actions/workflows/ci.yml/badge.svg)](https://github.com/AlejandroSerranoCapote/SPARK/actions/workflows/ci.yml)
 [![PyQt5](https://img.shields.io/badge/GUI-PyQt5-41CD52?logo=qt&logoColor=white)](https://pypi.org/project/PyQt5/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20|%20Linux-lightgrey)](#)
 [![Docs](https://img.shields.io/badge/Docs-ReadTheDocs-blue)](https://ultrafast-spectroscopy-analyzer.readthedocs.io/en/latest/index.html)
@@ -14,7 +16,7 @@
 
 
 
-**A open-source software suite for the processing and global target analysis of ultrafast spectroscopy data.**
+**An open-source software suite for the processing and global target analysis of ultrafast spectroscopy data.**
 
 
 <br/>
@@ -27,14 +29,22 @@
 
 **Requirements:** Python 3.8 or later.
 
-### Easy installation via .bat files
+### Quick installation via PyPI (Recommended)
 
-The fastest way to get started on Windows is using the included batch scripts:
+```bash
+pip install spark-spectroscopy
+spark-gui
+```
+
+### Easy installation via `.bat` files (Windows)
+
+The fastest way to run from a cloned repository on Windows is using the included batch scripts:
 
 * **Step 1:** Execute `Install.bat`
 * **Step 2:** Execute `Run.bat`
-  
-### Installation via cmd
+
+### Installation from source
+
 ```bash
 # 1. Clone the repository
 git clone https://github.com/AlejandroSerranoCapote/SPARK.git
@@ -43,19 +53,17 @@ cd SPARK
 # 2. Install dependencies
 pip install -r requirements.txt
 
-# 3. Launch
-python SPARK.py
+# 3. Launch SPARK
+python -m spark.main
 ```
 
-### Build a standalone executable (Windows)
+### Standalone Windows Installer
 
-```bash
-pyinstaller --onefile --noconsole --icon=icon.ico \
-            --exclude-module PyQt6 \
-            "SPARK.py"
-```
+Download `SPARK_Setup.exe` from the [GitHub Releases](https://github.com/AlejandroSerranoCapote/SPARK/releases) page — no Python installation required.
 
-The `.exe` will appear in the `dist/` folder with no Python installation required on the target machine.
+### Example Datasets
+
+Ready-to-use sample datasets for testing **FLUPS** (`.csv` and `.txt`) and **TAS** (sample + solvent `.csv`) are included in the [`example_data/`](example_data/) directory.
 
 ---
 
@@ -93,7 +101,7 @@ This section describes the file formats SPARK can import, how the Universal Impo
 
 ### Input Data & The Universal Importer
 
-SPARK features a highly flexible **Universal Data Importer** (`import_wizard`) designed to read exported data from almost any spectrometer. It accepts the following file extensions: **`.csv`, `.txt`, `.dat`, and `.npy`**.
+SPARK features a highly flexible **Universal Data Importer** (`import_wizard`) designed to read exported data from almost any spectrometer. It natively accepts **`.ufs` (Ultrafast Systems Helios/EOS binary), `.csv`, `.txt`, `.dat`, and `.npy`**, and supports **any spectral or time units** (`nm`, `eV`, `cm⁻¹` and `fs`, `ps`, `ns`, `µs`, `s`) with automatic unit-aware scaling.
 
 #### The Standard Matrix Layout
 For automatic, seamless importing, your text/CSV files should ideally be structured as a 2D matrix where:
@@ -349,9 +357,11 @@ The computational cost is $N_\text{steps}$ full refits per parameter. The analys
 |---|---|
 | `PyQt5` | GUI framework |
 | `numpy` | Array operations and linear algebra |
-| `scipy` | Non-linear optimization, interpolation, special functions (`erfcx`) |
-| `matplotlib` | All plotting and interactive canvases |
-| `pandas` | CSV loading and data cleaning |
+| `scipy` | Non-linear optimization, BDF/Radau ODE integration, interpolation, special functions (`erfcx`) |
+| `matplotlib` | Interactive blitting canvases, 600 DPI publication plotters, and vector PDF reports |
+| `pandas` | CSV/TXT loading and data cleaning |
+| `sympy` | Symbolic ODE parsing, LaTeX preview, and analytical Jacobian compilation |
+| `h5py` | Full HDF5 (`.h5`) project workspace persistence |
 
 ---
 
@@ -437,7 +447,7 @@ Contributions are welcome. To propose a change:
 2. Make your changes and add tests if applicable.
 3. Open a Pull Request describing the motivation and implementation.
 
-For bug reports or feature requests, please open a [GitHub Issue](https://github.com/AlejandroSerranoCapote/Ultrafast-Spectroscopy-Analyzer/issues) with a minimal reproducible example (data file + settings) where possible.
+For bug reports or feature requests, please open a [GitHub Issue](https://github.com/AlejandroSerranoCapote/SPARK/issues) with a minimal reproducible example (data file + settings) where possible.
 
 ---
 
