@@ -23,7 +23,7 @@ Launch SPARK via your desktop shortcut or run ``python run_app.py``. You will be
    │  Research    │  ADVANCED ANALYSIS & VISUALIZATION                      │
    │  Kit         │  ┌────────────────────────┐  ┌────────────────────────┐ │
    │              │  │       GLOBAL FIT       │  │       2D MAPPER        │ │
-   │  v2.0.0      │  │  Multi-Model VarPro    │  │  XFEL Time Scans       │ │
+   │  v2.1.0      │  │  Multi-Model VarPro    │  │  XFEL Time Scans       │ │
    │              │  └────────────────────────┘  └────────────────────────┘ │
    └────────────────────────────────────────────────────────────────────────┘
 

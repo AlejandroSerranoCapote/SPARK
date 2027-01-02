@@ -15,7 +15,7 @@ Implemented in ``spark/main.py``, the launcher is managed by ``MainApp(QMainWind
 * **Left Identity Panel** (300 px fixed width):
   - Displays the golden **S.P.A.R.K.** brand banner.
   - Subtitle: *"Spectroscopy Pump-probe Analysis and Research Kit"*.
-  - Version indicator: **v2.0.0**.
+  - Version indicator: **v2.1.0**.
   - Direct link button to the official GitHub repository.
 
 * **Right Workspace Panel**:

@@ -28,50 +28,64 @@ Standard Matplotlib canvas redraws can take 100–300 ms per frame, causing slug
 Data Cropping & Filtering
 -------------------------
 
-* **Delay Axis Crop**: Set ``Delay Min`` and ``Delay Max`` via spin boxes to exclude noisy pre-time-zero data or long delays where signal decays into baseline noise.
+* **Data Loading (``Load`` button)**: Supports **Ultrafast Systems ``.ufs``**, ``.csv``, ``.txt``, and ``.dat`` files directly.
+* **Delay Axis Crop**: Set ``Delay Min`` and ``Delay Max`` via text inputs and click **Apply** to adjust the displayed delay range.
 * **Wavelength Axis Crop**: Adjust dual sliders or click labels to enter numerical limits ($\lambda_{\min}, \lambda_{\max}$) to isolate the region of interest.
-* **Pump Fringe Removal**: Click **Remove Pump Fringe** to mask parasitic laser scatter at the excitation wavelength, replacing that spectral band with interpolated or zeroed values.
+* **Pump Fringe Removal**: Click **Remove Pump Fringe** to mask parasitic laser scatter at the excitation wavelength, setting that spectral band to near-zero and immediately refreshing the map.
+* **Background Corrector (``BackgroundCorrectorDialog``)**: Click **Background Corrector** to subtract the average pre-$t_0$ background spectrum using either the **first *N* delay points** or a **custom delay range** ``[t_min, t_max]``. Non-destructive with a one-click **Reset Background** button.
+* **Erase Noisy Peaks (``EraseNoisyPeaksDialog``)**: Click **Erase Noisy Peaks** to clean artifacts in three modes:
+  1. **Auto-Detect Isolated Spikes / Cosmic Rays**: 2D median filter + MAD outlier detection with configurable sensitivity ($\sigma$) and neighborhood kernel (``3x3``, ``5x5``, or ``7x7``).
+  2. **Erase Specific Spectral Peak / Band**: Target any ``[λ_min, λ_max]`` band (optionally restricted to ``[t_min, t_max]``) — ideal for continuous vertical scatter stripes.
+  3. **Interactive Box Selection**: Drag a rectangle directly over a noisy peak on the 2D map using the built-in ``RectangleSelector``.
+  - Choose **Linear Interpolation (Smooth)**, **Local Median**, or **Set to Zero** replacement, or click **Restore Original Data** to clear all edits.
 
 t₀ Chirp (Group Velocity Dispersion) Correction
 -----------------------------------------------
 
 In broad-band ultrafast spectroscopy, the probe pulse experiences Group Velocity Dispersion (GVD) when passing through optics, cuvette windows, and solvent, causing blue wavelengths to arrive at a different physical time than red wavelengths (chirp).
 
-FLUPS offers four distinct calibration strategies:
+FLUPS offers three dispersion models and five ways to calibrate $t_0(\lambda)$:
 
 1. Interactive Point Selection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-- Click **Select t₀ Points** to activate click-capture mode on the 2D map.
-- Click along the rising edge of the signal across multiple wavelength channels (at least 4 points recommended).
-- Markers appear on the canvas marking the chosen $( \lambda_i, t_{0, i} )$ pairs.
+- Click **Select t₀ points** to activate click-capture mode on the 2D map.
+- Left-click along the rising edge across multiple wavelength channels (right-click removes the last point).
+- Markers appear on the canvas marking the chosen $(\lambda_i, t_{0, i})$ pairs.
 
-2. Polynomial Dispersion Model
+2. Sellmeier / Cauchy Dispersion Model (Default)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Selected via **Sellmeier / Cauchy**. Fits the smooth, pole-free 3-term physical GVD curve:
+
+.. math::
+
+   t_0(\lambda) = c_0 + \frac{c_1}{(\lambda / 500)^2} + \frac{c_2}{(\lambda / 500)^4}
+
+Parameters are fitted with **SNR-weighted robust ``soft_l1`` least squares** (`scipy.optimize.least_squares`), remaining finite and asymptotically flat into the red/NIR without unphysical upward bends.
+
+3. Polynomial Dispersion Model
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Select polynomial degree (3, 4, 5, or 6) from the dropdown and click **Fit t₀ Curve**. SPARK fits:
+Select **Polynomial** and click **Fit t₀**. Fits a robust ``soft_l1`` polynomial in centered/normalized wavelength coordinates (degree 3–4 depending on point count):
 
 .. math::
 
    t_0(\lambda) = \sum_{k=0}^{N} c_k \, \lambda^k
 
-The fitted curve is overlaid onto the 2D map.
+4. Legacy Non-Linear Dispersion Model
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Select **Non linear** and click **Fit t₀** to fit $t_0(\lambda) = a \sqrt{(b\lambda^2 - 1)/(c\lambda^2 - 1)} + d$ using robust ``soft_l1`` least squares.
 
-3. Physical Non-Linear Dispersion Model
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Select **Nonlinear Model** and click **Fit t₀ Curve**. SPARK uses the Sellmeier-derived non-linear dispersion equation:
+5. Robust Auto-Chirp Detection (``AutoChirpDialog``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Click **Auto-Chirp** to configure and run automated rising-edge detection:
+- **Max Rising Derivative $|\mathrm{d}\Delta A / \mathrm{d}t|$ (Recommended)**: Finds the exact center of a Gaussian IRF rising edge; works for both positive FLUPS/ESA and negative TAS bleach and is immune to slow solvation grow-in.
+- **Half-Maximum Rising Edge (50% of $|\text{peak}|$)** and **Signal Peak $\max|\Delta A|$** (for coherent artifacts / Raman).
+- **Auto-focused delay window** (or manual ``[t_min, t_max]``) so late-time peaks are ignored.
+- **Automatic MAD outlier rejection** (default ``2.5 σ``), SNR weighting, and clean point spacing (default max ``35`` points).
+- Preserves your cropped ``λ min``–``λ max`` zoom limits when drawing the red fitted curve.
 
-.. math::
-
-   t_0(\lambda) = a \sqrt{\frac{b\,\lambda^2 - 1}{c\,\lambda^2 - 1}} + d
-
-where $a, b, c, d$ are parameters fitted via SciPy Trust-Region Reflective least squares (`curve_fit`). This provides superior extrapolation in spectral regions where experimental calibration points are sparse.
-
-4. Automated Chirp Detection
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Click **Auto-Detect Chirp**: SPARK computes the cross-correlation of early rising edges across all wavelength channels, automatically extracting time-zero coordinates and fitting the optimal dispersion curve without requiring manual clicking.
-
-5. Manual Parameter Entry
+6. Manual Parameter Entry
 ^^^^^^^^^^^^^^^^^^^^^^^^^
-Click **Enter Manually** to open `ManualChirpDialog`. Users can directly paste comma-separated coefficients or load them from a previously saved `_fit_params.txt` file.
+Click **Manual / Load Chirp** to open `ManualChirpDialog`. Paste comma-separated parameters (``cauchy``, ``nonlinear``, or ``poly``) or load them from a previously saved ``_fit_params.txt`` file.
 
 Applying and Previewing Chirp Correction
 ----------------------------------------

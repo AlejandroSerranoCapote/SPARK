@@ -17,8 +17,8 @@ In Transient Absorption measurements, solvent responses (Raman scattering, two-p
 Dual-Dataset Loading Workflow
 -----------------------------
 
-When clicking **Load File** in TAS Analyzer:
-1. SPARK prompts for the **Sample Measurement** data file (CSV, TXT, or DAT format).
+When clicking **Load** in TAS Analyzer:
+1. SPARK prompts for the **Sample Measurement** data file (``.ufs``, ``.csv``, ``.txt``, or ``.dat`` format).
 2. Immediately following, SPARK prompts for the corresponding **Pure Solvent / Blank** data file.
 3. Both matrices are parsed into internal memory grids.
 
@@ -47,12 +47,15 @@ Because sample and solvent datasets may be acquired with slightly differing dela
 
 As the user adjusts either slider, the subtraction is recomputed and the 2D map is redrawn in real time.
 
-Pump Scatter & Fringe Masking
------------------------------
+Pump Scatter, Background Correction & Peak Eraser
+------------------------------------------------
 
-Near the pump wavelength, intense Rayleigh and Raman scatter can saturate detector pixels:
-- Click **Remove Pump Fringe** to specify a wavelength band $[\lambda_{\text{start}}, \lambda_{\text{stop}}]$.
-- SPARK masks this region, preventing high-amplitude scatter spikes from biasing subsequent chirp fitting or global kinetic analysis.
+TAS Analyzer inherits the full cleaning toolbar from ``FLUPSAnalyzer``:
+- **Remove Pump Fringe**: Masks parasitic Rayleigh/Raman scatter in a specified wavelength band $[\lambda_{\text{start}}, \lambda_{\text{stop}}]$.
+- **Background Corrector**: Subtracts the average pre-$t_0$ background spectrum using either the first *N* delay points or a custom delay range.
+- **Erase Noisy Peaks**: Auto-removes isolated cosmic rays/spikes (2D median + MAD), erases noisy spectral bands, or lets you drag a box directly over artifacts on the 2D map.
+
+All active background corrections and peak erasures are **preserved live** whenever you adjust the **Amplitude (%)** or **Shift (ps)** solvent-subtraction sliders.
 
 Hot-Swapping Between TAS and FLUPS
 ----------------------------------

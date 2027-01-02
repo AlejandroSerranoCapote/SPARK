@@ -25,13 +25,13 @@ Example Script:
    dC/dt =  k2*B
 
 Syntax Rules & Conventions:
-* **Time Derivatives**: The left-hand side must always follow the form ``d<State>/dt =``.
-* **State Names**: Use concise, alphanumeric names (e.g., ``A``, ``B``, ``S1``, ``P_plus``). Avoid punctuation.
-* **Parameters**: Any identifier that is not a state name or reserved constant is treated as an optimizable kinetic parameter (e.g., ``k1``, ``k_et``, ``tau_isc``, ``gamma``).
-* **Mathematical Operators**: Standard Python/SymPy operators are supported:
-  - Addition (``+``) and Subtraction (``-``).
-  - Multiplication (``*``) and Division (``/``).
-  - Powers (``**``).
+* **Time Derivatives**: Accepts both bracketed ``d[State]/dt = ...`` and plain ``dState/dt = ...`` formats.
+* **State Names**: Supports alphanumeric names (e.g., ``A``, ``B``, ``S1``, ``P_plus``), special characters when bracketed (e.g., ``[S1*]``), and names that normally collide with SymPy built-ins (such as ``S``, ``N``, ``I``, ``E``, ``O``, ``Q``, ``gamma``, or ``beta``).
+* **Parameters**: Any identifier that is not a state name or reserved constant/math function is treated as an optimizable kinetic parameter (e.g., ``k1``, ``k_et``, ``tau_isc``, ``gamma``). Parameters are automatically classified as ``tau`` (scales with time), ``rate`` (scales inversely with time), or ``dimless`` (unscaled).
+* **Mathematical Operators & Functions**:
+  - Addition (``+``), Subtraction (``-``), Multiplication (``*``), Division (``/``).
+  - Powers: both ``**`` and ``^`` are accepted.
+  - Standard functions: ``exp``, ``sin``, ``cos``, ``tan``, ``sqrt``, ``log``, ``ln``, ``abs``, ``tanh``, ``sinh``, ``cosh``, and ``pi``.
 * **Comments**: Prefix comments with ``#`` (ignored during parsing).
 
 Configuring Initial & Dark States

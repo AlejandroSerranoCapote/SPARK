@@ -8,11 +8,21 @@ The importer module handles universal file parsing, format detection, matrix ori
 Functions
 ---------
 
+.. py:function:: read_ufs_file(path)
+
+   Reads an Ultrafast Systems binary ``.ufs`` file (Version1 / Version2, ``float64`` and ``float32``).
+
+   Automatically normalizes matrix orientation to ``(len(WL), len(TD))`` and maps axis unit strings to SPARK conventions (``nm``, ``eV``, ``cm⁻¹``, ``fs``, ``ps``, ``ns``, ``µs``, ``s``).
+
+   :param str path: Path to the ``.ufs`` binary file.
+   :return: Tuple ``(data, WL, TD, metadata)`` where ``metadata`` contains ``'version'``, ``'wl_unit'``, ``'time_unit'``, ``'data_label'``, and ``'comments'``.
+   :rtype: tuple
+
 .. py:function:: load_data(auto_path=None, data_path=None, wl_path=None, td_path=None)
 
    Master data loading dispatcher.
 
-   If ``auto_path`` is provided, attempts to parse as a combined single CSV/TXT file. If separate files are supplied via ``data_path``, ``wl_path``, and ``td_path``, dispatches to :func:`load_from_paths`.
+   If ``auto_path`` is provided, dispatches ``.ufs`` files to :func:`read_ufs_file` and attempts to parse single combined CSV/TXT files via :func:`read_csv_file`. If separate files are supplied via ``data_path``, ``wl_path``, and ``td_path``, dispatches to :func:`load_from_paths`.
 
    :param str auto_path: Path to a single combined data file.
    :param str data_path: Path to separate 2D data matrix file.
@@ -24,7 +34,7 @@ Functions
 
 .. py:function:: load_universal_file(filepath, parent_window=None)
 
-   Attempts automated parsing of any delimited file (CSV, TXT, DAT) or NumPy dictionary (.npy). If automatic parsing encounters ambiguities or non-numeric headers, launches :class:`DataImporterDialog` for interactive user assignment.
+   Attempts automated parsing of Ultrafast Systems (``.ufs``), NumPy dictionaries (``.npy``), or delimited text files (``.csv``, ``.txt``, ``.dat``). If automatic parsing encounters ambiguities or non-numeric headers, launches :class:`DataImporterDialog` for interactive user assignment.
 
    :param str filepath: Absolute path to the data file.
    :param QWidget parent_window: Parent Qt widget for dialog anchoring.

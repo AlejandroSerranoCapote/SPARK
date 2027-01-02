@@ -11,6 +11,7 @@ Universal File Importer & Spreadsheet GUI
 -----------------------------------------
 
 SPARK accepts spectroscopy data in a wide variety of formats:
+* **Ultrafast Systems Binary** (``.ufs``): Native reader for Version1 / Version2 Helios & EOS files (``float64`` and ``float32``), automatically extracting axis orientation, units, and embedded metadata comments.
 * **HDF5 Projects** (``.h5``): Contains full raw data, pre-processing settings, fitted models, and covariance matrices.
 * **NumPy Dictionaries** (``.npy``): Containing array keys ``'data_c'``, ``'WL'``, ``'TD'``.
 * **Delimited Text & Spreadsheets** (``.csv``, ``.txt``, ``.dat``): Tab-, comma-, or whitespace-delimited files.
@@ -44,21 +45,27 @@ When loading an unfamiliar or irregularly structured text file, SPARK opens an i
    - Orange: Data matrix values ($\Delta A$, fluorescence counts).
 3. **Orientation Check**: If the user highlights transposed rows/columns, SPARK detects the dimensional inversion and automatically transposes the matrix upon confirmation.
 
-Multi-Dataset Management
-------------------------
+Multi-Dataset Management & Persistent Pill Bar
+----------------------------------------------
 
-SPARK supports loading multiple experimental datasets simultaneously within a single session:
-* **Active Dataset Dropdown**: Switch between different excitation powers, solvent conditions, or temperatures with one click.
-* **Compare Kinetics (`CompareSetupDialog`)**: Select a target wavelength (e.g. 520 nm) and plot the temporal decay curves across all loaded datasets on a single axis with custom color pickers and legends.
+SPARK supports loading multiple experimental datasets simultaneously within a single session, managed via the **persistent top Dataset Pill Bar** above the plot tabs (always visible across ``1. Data``, ``2. Fit``, and ``3. Export``):
+* **Clickable Dataset Pills**: Each loaded file appears as a pill with a status indicator (``● Ready`` / ``✓ Fitted``) and a one-click red ``×`` close button to remove it instantly.
+* **Quick ``+ Load`` Button**: Add additional ``.ufs``, ``.csv``, ``.txt``, or ``.npy`` files from any tab.
+* **Shared vs. Independent Settings Toggle**:
+  - **Unchecked (Shared mode — default)**: All loaded datasets share the same preprocessing values and initial guesses (ideal for fluence/temperature series and Batch Fit).
+  - **Checked (Independent mode)**: Each dataset pill automatically saves and restores its own preprocessing values and initial guesses/bounds/fixed flags when switching pills.
+  - **``Copy to All`` Button**: Copies the active dataset's preprocessing and initial guesses to every other loaded dataset in one click.
+* **Compare Kinetics (`CompareSetupDialog`)**: Select a target wavelength and plot the temporal decay curves across all loaded datasets on a single axis with custom color pickers and legends.
 * **Difference Map (`DiffMapDialog`)**: Select two datasets $A$ and $B$ to compute and display a 2D subtraction map ($A - B$) for isolating subtle photoproduct signatures.
 
-Data Units Conversion
----------------------
+Data Units Conversion (File → Fit)
+----------------------------------
 
-The left panel includes unit converters:
+The left panel includes explicit **File → Fit** unit converters with automatic detection of ``.ufs`` header units as well as ``eV`` and ``cm⁻¹`` axes:
 * **Spectral Units**: ``nm`` (nanometers), ``eV`` (electron-volts), or ``cm⁻¹`` (wavenumbers).
-* **Temporal Units**: ``ps`` (picoseconds), ``fs`` (femtoseconds), or ``ns`` (nanoseconds).
-Conversions are applied dynamically without modifying original raw data on disk.
+* **Temporal Units**: ``fs`` (femtoseconds), ``ps`` (picoseconds), ``ns`` (nanoseconds), ``µs`` (microseconds), or ``s`` (seconds).
+
+Conversions are applied dynamically without modifying original raw data on disk. When units change, all spinbox ranges/decimals, ``symlog`` thresholds, parameter guesses, bounds, and optimization tolerances automatically rescale so global fits remain accurate in every unit system.
 
 The Pre-Processing Pipeline
 ---------------------------

@@ -16,10 +16,28 @@ System Requirements
 * **Storage**: ~500 MB for executable installation or ~200 MB for Python environment
 * **Display**: Minimum resolution $1280 \times 800$ (SPARK natively supports 2K/4K high-DPI monitors)
 
-Method 1: Windows Graphical Installer (Recommended)
----------------------------------------------------
+Method 1: Install from PyPI (Recommended for Python Users)
+------------------------------------------------------------
 
-The fastest and most user-friendly way to install SPARK on Windows is using the official installer binary:
+Install the latest release directly from PyPI and launch the GUI from any terminal:
+
+.. code-block:: bash
+
+   pip install spark-spectroscopy
+   spark-gui
+
+To upgrade an existing installation:
+
+.. code-block:: bash
+
+   pip install --upgrade spark-spectroscopy
+
+*(You can also launch via ``python -m spark.main``.)*
+
+Method 2: Windows Graphical Installer (No Python Required)
+----------------------------------------------------------
+
+The fastest way to install SPARK on Windows without a Python environment is using the official installer binary:
 
 1. Download ``SPARK_Setup.exe`` from the releases section.
 2. Double-click ``SPARK_Setup.exe`` to launch the Tkinter installation wizard:
@@ -43,7 +61,7 @@ The fastest and most user-friendly way to install SPARK on Windows is using the 
 4. Select whether you would like desktop and Start Menu shortcuts created.
 5. Click **Install SPARK**. The installer will extract all internal runtime libraries, set up shortcuts with the application icon, and create an automated ``Uninstall.bat`` script for clean future removal.
 
-Method 2: Portable Executable
+Method 3: Portable Executable
 -----------------------------
 
 If you work on restricted laboratory computers without permission to write to program folders:
@@ -52,7 +70,7 @@ If you work on restricted laboratory computers without permission to write to pr
 2. Extract the folder anywhere on your computer (e.g., Desktop or external USB drive).
 3. Double-click ``SPARK.exe`` to launch immediately. No registry entries or system files are modified.
 
-Method 3: Running from Python Source
+Method 4: Running from Python Source
 ------------------------------------
 
 If you wish to customize SPARK, contribute algorithms, or integrate it into automated Python data pipelines:
@@ -62,7 +80,7 @@ If you wish to customize SPARK, contribute algorithms, or integrate it into auto
    .. code-block:: bash
 
       git clone https://github.com/AlejandroSerranoCapote/SPARK.git
-      cd spark
+      cd SPARK
 
 2. **Create a Clean Virtual Environment**:
 
@@ -101,7 +119,13 @@ If you wish to customize SPARK, contribute algorithms, or integrate it into auto
 
    .. code-block:: bash
 
-      python run_app.py
+      python -m spark.main
+
+5. **Run the Automated Test Suite (Optional)**:
+
+   .. code-block:: bash
+
+      python -m pytest tests/ -v
 
 Troubleshooting & Known Issues
 ------------------------------

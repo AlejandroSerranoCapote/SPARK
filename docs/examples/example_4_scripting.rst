@@ -24,8 +24,8 @@ The following script demonstrates a complete automated workflow: loading a 2D da
    # -------------------------------------------------------------
    # Step 1: Load Experimental Data
    # -------------------------------------------------------------
-   # load_data automatically handles single CSVs or separate WL/TD files
-   data_matrix, wl_axis, td_axis = load_data(auto_path='my_experiment.csv')
+   # load_data automatically handles .ufs, single CSVs, or separate WL/TD files
+   data_matrix, wl_axis, td_axis = load_data(auto_path='example_data/FLUPS_csv/flups_example.csv')
 
    # Wrap in SpectroscopyDataset container
    dataset = SpectroscopyDataset(data_matrix, wl_axis, td_axis)

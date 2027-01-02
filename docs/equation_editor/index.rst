@@ -66,5 +66,6 @@ When you click **Compile and Apply**, SPARK executes an intelligent **hybrid com
    │         VarPro Optimization & SAS Extraction           │
    └────────────────────────────────────────────────────────┘
 
-* **Linear Systems**: Evaluated analytically via matrix diagonalization ($K = V \Lambda V^{-1}$), achieving execution speeds comparable to built-in DAS/SAS models.
-* **Non-Linear Systems**: Evaluated using adaptive step-size stiff numerical integrators (SciPy's BDF algorithm).
+* **Linear Systems**: Evaluated analytically via matrix diagonalization ($K = V \Lambda V^{-1}$) with scale-invariant degeneracy protection. If a cyclic reaction network produces complex conjugate eigenvalues (e.g., ``A → B → C → A``), SPARK automatically falls back to the exact numerical ODE integrator.
+* **Non-Linear Systems**: Evaluated using stiff numerical integration with the **exact analytical SymPy Jacobian** (automatic solver fallback: ``BDF → Radau → RK45``) and overflow guards across any time unit (``fs`` through ``s``).
+* **Guided Workflow & Live Preview**: Includes a 3-step Quick Start banner, a color-coded status badge in ``GlobalFitPanel``, and a **Preview Kinetics Curves** button that simulates each state's population $c_i(t)$ (showing dark states as dashed gray) before running a fit.

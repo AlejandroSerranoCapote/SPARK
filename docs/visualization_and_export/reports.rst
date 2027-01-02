@@ -16,7 +16,8 @@ Structure of the Generated PDF Report:
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 * **Page 1: Executive Summary & Parameter Table**:
-  - **Header Banner**: Project name, date, software version (v2.0.0), and analyst metadata.
+  - **Header Banner**: Title (*"SPARK — Global Fit Analysis Report"*), subtitle (*"Spectroscopy Pump-probe Analysis and Research Kit (v2.1.0)"*), dataset name, and timestamp.
+  - **Footer**: Every page displays ``SPARK v2.1.0 | <dataset>``, date, and page counter.
   - **Model Specification Box**: Model topology (Parallel/Sequential/Custom), number of components, IRF settings, coherent artifact status, and NNLS constraint flag.
   - **Fit Quality & Identifiability Box**: Root Mean Square Deviation (RMSD), condition number ($\kappa$), and mathematical identifiability verdict (Well-Conditioned / Correlated / Ill-Conditioned).
   - **Pre-Processing Record**: Summary of baseline subtraction, spectral/temporal crop bounds, and binning factors.

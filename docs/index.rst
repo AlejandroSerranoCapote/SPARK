@@ -15,14 +15,16 @@ Welcome to SPARK's Documentation!
 SPARK bridges intuitive graphical interaction with high-performance numerical algorithms, implementing Variable Projection (**VarPro**) global optimization, automated chirp dispersion corrections, rigorous parameter identifiability auditing (including Profile Likelihood $\chi^2$ profiling), interactive custom kinetic ODE modeling, and publication-ready 600 DPI figure generation.
 
 .. note::
-   Current stable version: **v2.0.0** (Created by Alejandro Serrano Capote).
+   Current stable version: **v2.1.0** (Created by Alejandro Serrano Capote).
+   Install from PyPI with ``pip install spark-spectroscopy`` and launch with ``spark-gui``.
 
 Core Capabilities at a Glance
 -----------------------------
 
-* **Universal 2D Data Handling**: Seamlessly import transient spectroscopy data across CSV, TXT, DAT, and NPY formats with an interactive visual spreadsheet mapper (`DataImporterDialog`) capable of auto-detecting orientation and headers.
-* **Transient Absorption (TAS) & Solvent Subtraction**: Dual-dataset loading with sub-picosecond temporal delay alignment and continuous amplitude scaling powered by SciPy bivariate spline interpolation.
-* **Fluorescence Upconversion (FLUPS) & Chirp Correction**: Real-time group velocity dispersion (GVD / chirp) calibration using polynomial (degrees 3–6) and physical non-linear dispersion models, automatic cross-correlation detection, and pump fringe masking.
+* **Universal 2D Data Handling**: Native import of **Ultrafast Systems ``.ufs``** binary files (Version1 / Version2, ``float64`` and ``float32``), ``.csv``, ``.txt``, ``.dat``, ``.npy``, and ``.h5`` projects, with an interactive visual spreadsheet mapper (`DataImporterDialog`) for arbitrary text layouts.
+* **Multi-Unit, Scale-Invariant Engine**: Seamless conversion and fitting across any spectral unit (``nm``, ``eV``, ``cm⁻¹``) and time unit (``fs``, ``ps``, ``ns``, ``µs``, ``s``) with automatic scale-aware parameter guesses, bounds, and symlog scaling.
+* **Transient Absorption (TAS) & Fluorescence Upconversion (FLUPS)**: Real-time 60 FPS blitting explorer, solvent subtraction with continuous delay alignment, **Background Corrector**, **Erase Noisy Peaks** (auto MAD despiking, band interpolation, interactive map box selection), and **Sellmeier / Cauchy Auto-Chirp** with derivative rising-edge detection and MAD outlier rejection.
+* **Persistent Multi-Dataset Workflow**: Always-visible top **Dataset Pill Bar** with one-click ``×`` close, status badges (``● Ready`` / ``✓ Fitted``), and a **Shared vs. Independent** toggle with **Copy to All** for per-dataset preprocessing and initial guesses.
 * **Variable Projection (VarPro) Global Fitting**: Dispatches mathematical separation of non-linear kinetic parameters ($\tau, \beta, \omega, t_0$) and linear spectral amplitudes ($S(\lambda)$), executing orders of magnitude faster and more stably than brute-force non-linear optimizers.
 * **Built-in & Custom Kinetic Engines**:
   - Parallel Decay-Associated Spectra (DAS)
@@ -32,9 +34,9 @@ Core Capabilities at a Glance
   - Independent $t_0(\lambda)$ chirp dispersion fitting
   - Coherent Artifact basis decomposition ($\phi_0$ Raman, $\phi_1$ XPM, $\phi_2$ dispersive XPM)
   - Non-Negative Least Squares (NNLS) spectral constraint
-* **Visual Model Builder & ODE Compiler**: Drag-and-drop Grotrian state diagrams and a symbolic Python/SymPy ODE equation editor supporting non-linear processes (e.g., Exciton-Exciton Annihilation, Triplet-Triplet Annihilation) with automatic BDF numerical integration.
+* **Hardened Visual Model Builder & ODE Compiler**: Drag-and-drop Grotrian state diagrams and a symbolic Python/SymPy ODE equation editor with safe symbol parsing, analytical Jacobian BDF integration (``BDF → Radau → RK45`` fallback), complex-eigenvalue fallback, and live **Preview Kinetics Curves** simulation before fitting.
 * **Rigorous Identifiability & Uncertainty Quantification**: SVD-based Jacobian covariance matrix analysis, Condition Number health indexing, "sloppiest parameter direction" detection, correlation matrices, and confidence contour Profile Likelihood calculations.
-* **Publication & Workspace Ecosystem**: 1-click multi-page PDF publication reports, high-DPI standalone kinetics/spectra plotters (Nature, Viridis palettes), batch analysis across multiple datasets, and full HDF5 project persistence (`.h5`).
+* **Publication, Testing & Workspace Ecosystem**: Unit-aware A4 vector PDF reports, 600 DPI standalone kinetics/spectra plotters (Nature, Viridis palettes), batch analysis, full HDF5 project persistence (``.h5``), English ``example_data/`` datasets, and an automated 18-test ``pytest`` suite running on GitHub Actions CI.
 
 Architecture Overview
 ---------------------
