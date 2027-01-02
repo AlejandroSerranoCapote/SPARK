@@ -3,7 +3,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![CI Tests](https://github.com/AlejandroSerranoCapote/SPARK/actions/workflows/ci.yml/badge.svg)](https://github.com/AlejandroSerranoCapote/SPARK/actions/workflows/ci.yml)
-[![Docs](https://img.shields.io/badge/Docs-ReadTheDocs-blue)](https://ultrafast-spectroscopy-analyzer.readthedocs.io/en/latest/index.html)
+[![Docs](https://img.shields.io/badge/Docs-ReadTheDocs-blue)](https://spark-spectroscopy.readthedocs.io/en/latest/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23866066.svg)](https://doi.org/10.5281/zenodo.23866066)
 
 # SPARK — Spectroscopy Pump-probe Analysis and Research Kit
@@ -108,7 +108,7 @@ print("Fitted lifetimes:", res.x[2:4])
 ## Links & Citation
 
 - **GitHub Repository & Example Data:** https://github.com/AlejandroSerranoCapote/SPARK
-- **Full Documentation (Read the Docs):** https://ultrafast-spectroscopy-analyzer.readthedocs.io/en/latest/index.html
+- **Full Documentation (Read the Docs):** https://spark-spectroscopy.readthedocs.io/en/latest/
 - **Windows Standalone Installer (`SPARK_Setup.exe`):** https://github.com/AlejandroSerranoCapote/SPARK/releases
 - **License:** GNU General Public License v3.0 (GPLv3)
 

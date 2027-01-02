@@ -8,7 +8,7 @@
 [![CI Tests](https://github.com/AlejandroSerranoCapote/SPARK/actions/workflows/ci.yml/badge.svg)](https://github.com/AlejandroSerranoCapote/SPARK/actions/workflows/ci.yml)
 [![PyQt5](https://img.shields.io/badge/GUI-PyQt5-41CD52?logo=qt&logoColor=white)](https://pypi.org/project/PyQt5/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20|%20Linux-lightgrey)](#)
-[![Docs](https://img.shields.io/badge/Docs-ReadTheDocs-blue)](https://ultrafast-spectroscopy-analyzer.readthedocs.io/en/latest/index.html)
+[![Docs](https://img.shields.io/badge/Docs-ReadTheDocs-blue)](https://spark-spectroscopy.readthedocs.io/en/latest/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23866066.svg)](https://doi.org/10.5281/zenodo.23866066)
 # Spectroscopy Pump-probe Analysis and Research Kit (SPARK)
 

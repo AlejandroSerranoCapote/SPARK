@@ -32,7 +32,7 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/AlejandroSerranoCapote/SPARK"
 Repository = "https://github.com/AlejandroSerranoCapote/SPARK"
-Documentation = "https://ultrafast-spectroscopy-analyzer.readthedocs.io/en/latest/index.html"
+Documentation = "https://spark-spectroscopy.readthedocs.io/en/latest/"
 Issues = "https://github.com/AlejandroSerranoCapote/SPARK/issues"
 
 [project.scripts]
