@@ -1,6 +1,12 @@
 import numpy as np
 from scipy.optimize import least_squares
-from PyQt5.QtCore import QThread, pyqtSignal
+try:
+    from PyQt5.QtCore import QThread, pyqtSignal
+    _HAS_PYQT5 = True
+except ImportError:
+    QThread = object
+    pyqtSignal = None
+    _HAS_PYQT5 = False
 from spark.core.fitting.fit import eval_varpro_model
 
 class FitResult:
@@ -117,49 +123,58 @@ def fit(dataset, build_c_func, ini, limi, lims, is_fixed, num_exp, use_nnls=Fals
     return FitResult(x_final, F_final.T, dataset.data - F_final.T, S_T_final, res)
 
 
-class FitWorker(QThread):
-    """
-    QThread worker to execute the global fit without freezing the GUI.
+if _HAS_PYQT5:
+    class FitWorker(QThread):
+        """
+        QThread worker to execute the global fit without freezing the GUI.
 
-    Signals
-    -------
-    progress_update : pyqtSignal(int)
-        Emits the current progress percentage.
-    finished_success : pyqtSignal(object)
-        Emits the FitResult object upon successful completion.
-    finished_error : pyqtSignal(str)
-        Emits an error message string if the fit fails or is aborted.
-    """
-    progress_update = pyqtSignal(int)
-    finished_success = pyqtSignal(object) 
-    finished_error = pyqtSignal(str)
+        Signals
+        -------
+        progress_update : pyqtSignal(int)
+            Emits the current progress percentage.
+        finished_success : pyqtSignal(object)
+            Emits the FitResult object upon successful completion.
+        finished_error : pyqtSignal(str)
+            Emits an error message string if the fit fails or is aborted.
+        """
+        progress_update = pyqtSignal(int)
+        finished_success = pyqtSignal(object) 
+        finished_error = pyqtSignal(str)
 
-    def __init__(self, dataset, build_c_func, ini, limi, lims, is_fixed, num_exp, use_nnls, enforce_tau_order=True):
-        super().__init__()
-        self.dataset = dataset
-        self.build_c_func = build_c_func
-        self.ini = ini
-        self.limi = limi
-        self.lims = lims
-        self.is_fixed = is_fixed
-        self.num_exp = num_exp
-        self.use_nnls = use_nnls
-        self.enforce_tau_order = enforce_tau_order
-        self.is_aborted = False
+        def __init__(self, dataset, build_c_func, ini, limi, lims, is_fixed, num_exp, use_nnls, enforce_tau_order=True):
+            super().__init__()
+            self.dataset = dataset
+            self.build_c_func = build_c_func
+            self.ini = ini
+            self.limi = limi
+            self.lims = lims
+            self.is_fixed = is_fixed
+            self.num_exp = num_exp
+            self.use_nnls = use_nnls
+            self.enforce_tau_order = enforce_tau_order
+            self.is_aborted = False
 
-    def run(self):
-        """Executes the fitting process in a separate thread."""
-        try:
-            result = fit(
-                self.dataset, self.build_c_func, self.ini, self.limi, self.lims, 
-                self.is_fixed, self.num_exp, self.use_nnls, self.enforce_tau_order,
-                progress_cb=self.progress_update.emit,
-                abort_cb=lambda: self.is_aborted
+        def run(self):
+            """Executes the fitting process in a separate thread."""
+            try:
+                result = fit(
+                    self.dataset, self.build_c_func, self.ini, self.limi, self.lims, 
+                    self.is_fixed, self.num_exp, self.use_nnls, self.enforce_tau_order,
+                    progress_cb=self.progress_update.emit,
+                    abort_cb=lambda: self.is_aborted
+                )
+                self.finished_success.emit(result)
+
+            except InterruptedError:
+                self.finished_error.emit("Aborted")
+            except Exception as e:
+                import traceback
+                self.finished_error.emit(f"Critical error in the fit: {str(e)}\n{traceback.format_exc()}")
+else:
+    class FitWorker:
+        """Placeholder when PyQt5 is not installed (headless mode)."""
+        def __init__(self, *args, **kwargs):
+            raise ImportError(
+                "PyQt5 is required to use FitWorker (GUI thread). "
+                "Use spark.core.fitting.fit() or spark.TA.fit() in headless mode."
             )
-            self.finished_success.emit(result)
-
-        except InterruptedError:
-            self.finished_error.emit("Aborted")
-        except Exception as e:
-            import traceback
-            self.finished_error.emit(f"Critical error in the fit: {str(e)}\n{traceback.format_exc()}")
