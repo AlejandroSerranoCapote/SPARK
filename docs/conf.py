@@ -13,8 +13,8 @@ sys.path.insert(0, os.path.abspath('..'))
 project = 'SPARK'
 copyright = '2026, Alejandro Serrano Capote'
 author = 'Alejandro Serrano Capote'
-version = '2.0.0'
-release = '2.0.0'
+version = '2.1.0'
+release = '2.1.0'
 
 # -- General configuration ---------------------------------------------------
 

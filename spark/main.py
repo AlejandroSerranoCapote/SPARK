@@ -164,7 +164,7 @@ class MainApp(QMainWindow):
         self.btn_github.clicked.connect(self.open_github)
         left_layout.addWidget(self.btn_github)
 
-        author = QLabel("v2.0.0 \n© A. Serrano Capote")
+        author = QLabel("v2.1.0 \n© A. Serrano Capote")
         author.setStyleSheet("color: #475569; font-size: 11px; margin-top: 10px;")
         left_layout.addWidget(author)
 

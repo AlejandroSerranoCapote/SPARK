@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+dist_pypi/
 docs/_build/
 
 # Executables, archives & temporary files

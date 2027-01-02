@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spark-spectroscopy"
-version = "2.0.0"
+version = "2.1.0"
 description = "SPARK: Spectroscopy Pump-probe Analysis and Research Kit — open-source Python suite for ultrafast spectroscopy processing & global target analysis."
-readme = "README.md"
+readme = "PYPI_README.md"
 authors = [
     { name = "Alejandro Serrano Capote" }
 ]

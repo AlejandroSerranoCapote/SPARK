@@ -200,7 +200,11 @@ class GlobalFitPanel(QDialog):
         h_target = min(850, int(screen_geom.height() * 0.85))
         
         self.resize(w_target, h_target)
-        self.setStyleSheet(DARK_THEME_STYLE + BUTTON_STYLE) # Apply Dark Theme
+        tooltip_style = (
+            "\nQToolTip { background-color: #FFFFFF; color: #1E293B; "
+            "border: 1px solid #94A3B8; padding: 5px 8px; border-radius: 4px; font-size: 8.5pt; }\n"
+        )
+        self.setStyleSheet(DARK_THEME_STYLE + BUTTON_STYLE + tooltip_style) # Apply Theme + Crisp Tooltips
 
         # Centrar la ventana en la pantalla actual de forma nativa
         qr = self.frameGeometry()
@@ -405,20 +409,12 @@ class GlobalFitPanel(QDialog):
         v_load.addLayout(h_compare)
         
         
-        v_load.addWidget(QLabel("<b>Visualizing Dataset:</b>"))
-        h_dataset = QHBoxLayout()
-        self.combo_active_dataset = QComboBox()
+        # Keep combo_active_dataset as a hidden internal state holder (UI is now the top Dataset Pill Bar)
+        self.combo_active_dataset = QComboBox(self)
         self.combo_active_dataset.setView(QListView())
         self.combo_active_dataset.currentIndexChanged.connect(self._on_active_dataset_changed)
-        h_dataset.addWidget(self.combo_active_dataset, stretch=4)
-        
-        self.btn_remove_dataset = QPushButton("Del")
-        self.btn_remove_dataset.setToolTip("Remove current dataset")
-        self.btn_remove_dataset.setAutoDefault(False)
-        self.btn_remove_dataset.setStyleSheet("background-color: #DC3545; color: white; font-weight: bold; min-width: 30px;")
-        self.btn_remove_dataset.clicked.connect(self.remove_active_dataset)
-        h_dataset.addWidget(self.btn_remove_dataset, stretch=1)
-        v_load.addLayout(h_dataset)
+        self.combo_active_dataset.hide()
+        self.btn_remove_dataset = None
         
         gb_load.setLayout(v_load)
         layout_data.addWidget(gb_load)
@@ -440,9 +436,13 @@ class GlobalFitPanel(QDialog):
         self.combo_in_wl.customContextMenuRequested.connect(self._show_unit_override_menu)
 
         h_wl_units = QHBoxLayout()
-        h_wl_units.addWidget(self.combo_orig_wl)
-        h_wl_units.addWidget(QLabel("→"))
-        h_wl_units.addWidget(self.combo_in_wl)
+        h_wl_units.setSpacing(6)
+        lbl_arr1 = QLabel("→")
+        lbl_arr1.setFixedWidth(18)
+        lbl_arr1.setAlignment(Qt.AlignCenter)
+        h_wl_units.addWidget(self.combo_orig_wl, stretch=1)
+        h_wl_units.addWidget(lbl_arr1)
+        h_wl_units.addWidget(self.combo_in_wl, stretch=1)
         form_units.addRow("Spectral:", h_wl_units)
 
         self.combo_orig_time = QComboBox()
@@ -456,9 +456,13 @@ class GlobalFitPanel(QDialog):
         self.combo_in_time.currentTextChanged.connect(self.apply_canonical_conversion)
 
         h_time_units = QHBoxLayout()
-        h_time_units.addWidget(self.combo_orig_time)
-        h_time_units.addWidget(QLabel("→"))
-        h_time_units.addWidget(self.combo_in_time)
+        h_time_units.setSpacing(6)
+        lbl_arr2 = QLabel("→")
+        lbl_arr2.setFixedWidth(18)
+        lbl_arr2.setAlignment(Qt.AlignCenter)
+        h_time_units.addWidget(self.combo_orig_time, stretch=1)
+        h_time_units.addWidget(lbl_arr2)
+        h_time_units.addWidget(self.combo_in_time, stretch=1)
         form_units.addRow("Time:", h_time_units)
 
         self.gb_units.setLayout(form_units)
@@ -478,8 +482,8 @@ class GlobalFitPanel(QDialog):
         self.spin_bl.editingFinished.connect(self._preview_data_processing)
         form_prep.addRow("Baseline Pts:", self.spin_bl)
 
-        self.spin_wl_min = QDoubleSpinBox(); self.spin_wl_min.setRange(-1e9, 1e9); self.spin_wl_min.setDecimals(4)
-        self.spin_wl_max = QDoubleSpinBox(); self.spin_wl_max.setRange(-1e9, 1e9); self.spin_wl_max.setDecimals(4)
+        self.spin_wl_min = QDoubleSpinBox(); self.spin_wl_min.setRange(-1e9, 1e9); self.spin_wl_min.setDecimals(2)
+        self.spin_wl_max = QDoubleSpinBox(); self.spin_wl_max.setRange(-1e9, 1e9); self.spin_wl_max.setDecimals(2)
         self.spin_wl_min.editingFinished.connect(self._preview_data_processing) 
         self.spin_wl_max.editingFinished.connect(self._preview_data_processing)
  
@@ -631,22 +635,40 @@ class GlobalFitPanel(QDialog):
                     "Custom GUI Model"
                 ])
         form_model.addRow("Model Type:", self.combo_model)
+
+        self.lbl_model_hint = QLabel("Independent parallel exponential decays (Decay-Associated Spectra).")
+        self.lbl_model_hint.setWordWrap(True)
+        self.lbl_model_hint.setStyleSheet("color: #5C6B7A; font-size: 8.5pt; font-style: italic; padding: 1px 0 3px 0;")
+        form_model.addRow(self.lbl_model_hint)
         
         self.chk_indep_t0 = QCheckBox("Fit independent t0 per wavelength")
-        self.chk_indep_t0.setToolTip("Adds a nonlinear t0 parameter for each wavelength to the global fit.")
+        self.chk_indep_t0.setToolTip("Adds a separate t0 parameter for each wavelength channel (useful if residual chirp remains).")
         form_model.addRow(self.chk_indep_t0)
         
         self.btn_build_model = QPushButton("Open Visual Model Builder")
         self.btn_build_model.setEnabled(False)
+        self.btn_build_model.setToolTip("Design a custom kinetic scheme visually or write ODE rate equations.")
         self.btn_build_model.clicked.connect(self.open_visual_model_builder)
         form_model.addRow(self.btn_build_model)
-        self.combo_model.currentTextChanged.connect(lambda text: self.btn_build_model.setEnabled("Custom GUI Model" in text))
+
+        self.lbl_custom_status = QLabel("⚠ No custom model compiled yet — click 'Open Visual Model Builder'")
+        self.lbl_custom_status.setWordWrap(True)
+        self.lbl_custom_status.setStyleSheet(
+            "background-color: #FEF3C7; color: #92400E; border: 1px solid #F59E0B; "
+            "border-radius: 4px; padding: 4px 6px; font-size: 8.2pt;"
+        )
+        self.lbl_custom_status.hide()
+        form_model.addRow(self.lbl_custom_status)
+
+        self.combo_model.currentTextChanged.connect(self._on_model_type_changed)
         
         self.combo_tech = QComboBox()
         self.combo_tech.addItems(["FLUPS", "TAS", "TCSPC"])
+        self.combo_tech.setToolTip("Sets technique-appropriate default IRF width and initial amplitude scale.")
         form_model.addRow("Technique:", self.combo_tech)
                 
         self.chk_artifact = QCheckBox("Model Coherent Artifact")
+        self.chk_artifact.setToolTip("Includes solvent Raman and/or cross-phase modulation (XPM) IRF basis functions near t0.")
         form_model.addRow(self.chk_artifact)
         
         self.combo_artifact_mode = QComboBox()
@@ -660,9 +682,12 @@ class GlobalFitPanel(QDialog):
         self.chk_artifact.stateChanged.connect(lambda state: self.combo_artifact_mode.setEnabled(state == Qt.Checked))
                 
         self.chk_nnls = QCheckBox("Force Positive Spectra (NNLS)")
+        self.chk_nnls.setToolTip("Constrains species spectra S(λ) >= 0 (recommended for fluorescence / FLUPS; leave off for TAS with negative bleach).")
         form_model.addRow(self.chk_nnls)
         
         self.btn_edit_guess = QPushButton("Edit Initial Guesses")
+        self.btn_edit_guess.setEnabled(False)
+        self.btn_edit_guess.setToolTip("Inspect, edit, bound, or fix initial values for w, t0, lifetimes, and custom rates.")
         self.btn_edit_guess.clicked.connect(self._open_guess_editor_and_update)
         form_model.addRow(self.btn_edit_guess)
         self.gb_model.setLayout(form_model)
@@ -740,7 +765,7 @@ class GlobalFitPanel(QDialog):
         layout_export.addWidget(gb_export)
         
         # --- Group 2: Advanced Plotters & Reports ---
-        gb_tools = QGroupBox("Reports & Publication Plots")
+        gb_tools = QGroupBox("Reports && Publication Plots")
         v_tools = QVBoxLayout()
         
         self.btn_export_pdf = QPushButton("PDF Report")
@@ -1161,6 +1186,8 @@ class GlobalFitPanel(QDialog):
                         self.combo_active_dataset.blockSignals(False)
                         
                         self.label_status.setText("Loaded 1 File from Project")
+                        self._refresh_dataset_bar()
+                        self._update_custom_model_status_badge()
                         self._update_ui_limits_from_data()
     
                     # 2. Restaurar TODA la Interfaz ANTES de procesar
@@ -1520,6 +1547,7 @@ class GlobalFitPanel(QDialog):
                 
                 # Forzar regeneración de los guesses iniciales con las dimensiones del nuevo modelo
                 self._generate_defaults(force_reset=True)
+                self._update_custom_model_status_badge()
                 
                 # Mensaje de éxito
                 num_estados = len(self.current_custom_model.states)
@@ -1527,17 +1555,209 @@ class GlobalFitPanel(QDialog):
                 from PyQt5.QtWidgets import QMessageBox
                 QMessageBox.information(
                     self, "Model Compiled", 
-                    f"¡Modelo cargado con éxito!\n"
-                    f"• Estados Excitados detectados: {num_estados} {self.current_custom_model.states}\n"
-                    f"• Parámetros cinéticos globales: {num_params} {self.current_custom_model.param_labels}\n"
-                    f"Ya puedes editar sus valores iniciales o hacer clic en RUN FIT."
+                    f"Custom model compiled successfully!\n"
+                    f"• States ({num_estados}): {', '.join(self.current_custom_model.states)}\n"
+                    f"• Global kinetic parameters ({num_params}): {', '.join(self.current_custom_model.param_labels)}\n\n"
+                    f"You can now inspect initial guesses or click RUN FIT."
                 )
         finally:
             self._opening_model_builder = False
-        
+
+    def _on_model_type_changed(self, text):
+        """Updates Fit tab helper text and enables/disables controls based on the chosen model."""
+        is_custom = "Custom GUI Model" in text
+        self.btn_build_model.setEnabled(is_custom)
+        self.spin_numExp.setEnabled(not is_custom)
+        if is_custom:
+            self.spin_numExp.setToolTip("Automatically determined by the states in your Custom GUI Model.")
+        else:
+            self.spin_numExp.setToolTip("Number of exponential decay components to fit (1–6).")
+
+        hints = {
+            "Parallel": "Independent parallel exponential decays (Decay-Associated Spectra, DAS).",
+            "Sequential": "Unidirectional cascade 1 → 2 → … → GS (Species-Associated Spectra, SAS).",
+            "Stretched": "Heterogeneous KWW decays exp(-(t/τ)^β) for disordered / trap-limited systems.",
+            "Oscillation": "Exponential decays plus a damped sinusoidal wavepacket / coherent phonon.",
+            "Custom": "User-defined linear K-matrix or non-linear ODE kinetic network.",
+        }
+        hint_text = next((v for k, v in hints.items() if k in text), "")
+        if hasattr(self, 'lbl_model_hint'):
+            self.lbl_model_hint.setText(hint_text)
+        if hasattr(self, 'lbl_custom_status'):
+            self.lbl_custom_status.setVisible(is_custom)
+            if is_custom:
+                self._update_custom_model_status_badge()
+
+    def _update_custom_model_status_badge(self):
+        """Refreshes the compact status badge under 'Open Visual Model Builder'."""
+        if not hasattr(self, 'lbl_custom_status'):
+            return
+        m = getattr(self, 'current_custom_model', None)
+        if m is None:
+            self.lbl_custom_status.setText("⚠ No custom model compiled yet — click 'Open Visual Model Builder'")
+            self.lbl_custom_status.setStyleSheet(
+                "background-color: #FEF3C7; color: #92400E; border: 1px solid #F59E0B; "
+                "border-radius: 4px; padding: 4px 6px; font-size: 8.2pt;"
+            )
+        else:
+            solver_tag = "Linear" if getattr(m, 'is_linear', True) else "ODE BDF"
+            st_str = ", ".join(m.states[:5]) + ("…" if len(m.states) > 5 else "")
+            pm_str = ", ".join(m.param_labels[:5]) + ("…" if len(m.param_labels) > 5 else "")
+            self.lbl_custom_status.setText(
+                f"✓ Ready ({solver_tag}): {len(m.states)} state(s) [{st_str}] | {len(m.param_labels)} param(s) [{pm_str}]"
+            )
+            self.lbl_custom_status.setStyleSheet(
+                "background-color: #ECFDF5; color: #065F46; border: 1px solid #10B981; "
+                "border-radius: 4px; padding: 4px 6px; font-size: 8.2pt;"
+            )
+
+    def _refresh_dataset_bar(self):
+        """Rebuilds the persistent multi-dataset pill strip above the right-hand plot tabs."""
+        if not hasattr(self, 'dataset_pills_layout'):
+            return
+        while self.dataset_pills_layout.count():
+            item = self.dataset_pills_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+        filenames = getattr(self, 'filenames', [])
+        if hasattr(self, 'btn_edit_guess'):
+            self.btn_edit_guess.setEnabled(len(filenames) > 0)
+        if not filenames:
+            lbl_empty = QLabel("No datasets loaded")
+            lbl_empty.setStyleSheet("color: #6B7280; font-style: italic; font-size: 8.5pt; padding: 2px 4px;")
+            self.dataset_pills_layout.addWidget(lbl_empty)
+            self.dataset_pills_layout.addStretch()
+            return
+
+        active_idx = self.combo_active_dataset.currentIndex() if hasattr(self, 'combo_active_dataset') else 0
+        cached_map = getattr(self, 'batch_fit_results', {})
+
+        for i, fname in enumerate(filenames):
+            is_fitted = (fname in cached_map) or (i in cached_map)
+            if i == active_idx and getattr(self, 'fit_x', None) is not None:
+                is_fitted = True
+            short_name = fname if len(fname) <= 22 else (fname[:19] + "...")
+            badge = "✓" if is_fitted else "●"
+
+            pill = QWidget()
+            pill_layout = QHBoxLayout(pill)
+            pill_layout.setContentsMargins(0, 0, 0, 0)
+            pill_layout.setSpacing(0)
+
+            btn_select = QPushButton(f"{badge} {short_name}")
+            btn_select.setCursor(Qt.PointingHandCursor)
+            btn_select.setFixedHeight(24)
+            btn_select.setToolTip(f"{fname} ({'Fitted' if is_fitted else 'Loaded — not fitted yet'})")
+
+            btn_close = QPushButton("×")
+            btn_close.setCursor(Qt.PointingHandCursor)
+            btn_close.setFixedSize(22, 24)
+            btn_close.setToolTip(f"Remove '{fname}'")
+
+            if i == active_idx:
+                btn_select.setStyleSheet(
+                    "QPushButton { background-color: #1B2A4A; color: white; font-weight: bold; "
+                    "border: 1px solid #1B2A4A; border-right: none; border-top-left-radius: 12px; "
+                    "border-bottom-left-radius: 12px; padding: 0px 6px 0px 10px; font-size: 8.5pt; }"
+                )
+                btn_close.setStyleSheet(
+                    "QPushButton { background-color: #1B2A4A; color: #FCA5A5; font-weight: bold; "
+                    "border: 1px solid #1B2A4A; border-left: none; border-top-right-radius: 12px; "
+                    "border-bottom-right-radius: 12px; padding: 0px 4px 1px 0px; font-size: 10pt; }"
+                    "QPushButton:hover { background-color: #EF4444; color: white; border-color: #EF4444; }"
+                )
+            else:
+                border_col = "#10B981" if is_fitted else "#CBD5E1"
+                text_col = "#065F46" if is_fitted else "#334155"
+                btn_select.setStyleSheet(
+                    f"QPushButton {{ background-color: #F8FAFC; color: {text_col}; "
+                    f"border: 1px solid {border_col}; border-right: none; border-top-left-radius: 12px; "
+                    f"border-bottom-left-radius: 12px; padding: 0px 6px 0px 10px; font-size: 8.5pt; }}"
+                    "QPushButton:hover { background-color: #E2E8F0; }"
+                )
+                btn_close.setStyleSheet(
+                    f"QPushButton {{ background-color: #F8FAFC; color: #DC2626; font-weight: bold; "
+                    f"border: 1px solid {border_col}; border-left: none; border-top-right-radius: 12px; "
+                    f"border-bottom-right-radius: 12px; padding: 0px 4px 1px 0px; font-size: 10pt; }}"
+                    "QPushButton:hover { background-color: #EF4444; color: white; border-color: #EF4444; }"
+                )
+
+            btn_select.clicked.connect(lambda checked=False, idx_val=i: self.combo_active_dataset.setCurrentIndex(idx_val))
+            btn_close.clicked.connect(lambda checked=False, idx_val=i: self.remove_active_dataset(target_idx=idx_val))
+
+            pill_layout.addWidget(btn_select)
+            pill_layout.addWidget(btn_close)
+            self.dataset_pills_layout.addWidget(pill)
+
+        self.dataset_pills_layout.addStretch()
+
     def _init_plots_ui(self):
-            """Builds the right side widgets comprising the tabbed plotting areas."""
+            """Builds the right side widgets comprising the persistent dataset bar and tabbed plotting areas."""
             l = self.right_layout
+
+            # 0. Persistent Active Dataset Bar (always visible across Data / Fit / Export)
+            self.dataset_bar_frame = QWidget()
+            self.dataset_bar_frame.setObjectName("DatasetBar")
+            self.dataset_bar_frame.setStyleSheet(
+                "QWidget#DatasetBar { background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 6px; }"
+            )
+            bar_outer = QHBoxLayout(self.dataset_bar_frame)
+            bar_outer.setContentsMargins(8, 4, 8, 4)
+            bar_outer.setSpacing(6)
+
+            lbl_ds = QLabel("Datasets:")
+            lbl_ds.setStyleSheet("font-weight: bold; color: #1B2A4A; font-size: 8.5pt; border: none;")
+            bar_outer.addWidget(lbl_ds)
+
+            self.dataset_pills_container = QWidget()
+            self.dataset_pills_container.setStyleSheet("border: none; background: transparent;")
+            self.dataset_pills_layout = QHBoxLayout(self.dataset_pills_container)
+            self.dataset_pills_layout.setContentsMargins(0, 0, 0, 0)
+            self.dataset_pills_layout.setSpacing(5)
+            bar_outer.addWidget(self.dataset_pills_container, stretch=1)
+
+            btn_quick_load = QPushButton("+ Load")
+            btn_quick_load.setCursor(Qt.PointingHandCursor)
+            btn_quick_load.setToolTip("Load additional dataset files (.ufs, .csv, .txt, .npy)")
+            btn_quick_load.setStyleSheet(
+                "QPushButton { background-color: #10B981; color: white; font-weight: bold; "
+                "border: none; border-radius: 10px; padding: 3px 10px; font-size: 8.5pt; }"
+                "QPushButton:hover { background-color: #059669; }"
+            )
+            btn_quick_load.clicked.connect(self.load_data)
+            bar_outer.addWidget(btn_quick_load)
+
+            # Shared vs Per-Dataset settings toggle + Copy to All button
+            self.per_dataset_settings = {}
+            self._last_active_dataset_idx = -1
+
+            self.chk_per_dataset_settings = QCheckBox("Independent settings")
+            self.chk_per_dataset_settings.setChecked(False)
+            self.chk_per_dataset_settings.setToolTip(
+                "Unchecked (Shared): all datasets share the same preprocessing & initial guesses.\n"
+                "Checked (Independent): each dataset keeps its own preprocessing & initial guesses."
+            )
+            self.chk_per_dataset_settings.setStyleSheet("QCheckBox { font-size: 8.2pt; color: #334155; border: none; }")
+            self.chk_per_dataset_settings.toggled.connect(self._on_per_dataset_mode_toggled)
+            bar_outer.addWidget(self.chk_per_dataset_settings)
+
+            self.btn_sync_all = QPushButton("Copy to All")
+            self.btn_sync_all.setCursor(Qt.PointingHandCursor)
+            self.btn_sync_all.setToolTip("Copy the current dataset's preprocessing and initial guesses to all other loaded datasets.")
+            self.btn_sync_all.setStyleSheet(
+                "QPushButton { background-color: #3C5488; color: white; font-weight: bold; "
+                "border: none; border-radius: 9px; padding: 3px 9px; font-size: 8.2pt; }"
+                "QPushButton:hover { background-color: #2B3D63; }"
+                "QPushButton:disabled { background-color: #CBD5E1; color: #94A3B8; }"
+            )
+            self.btn_sync_all.clicked.connect(self.copy_settings_to_all_datasets)
+            self.btn_sync_all.hide()
+            bar_outer.addWidget(self.btn_sync_all)
+
+            l.addWidget(self.dataset_bar_frame)
+            self._refresh_dataset_bar()
             
             # 1. Crear el contenedor de Pestañas
             self.tabs = QTabWidget()
@@ -1558,6 +1778,16 @@ class GlobalFitPanel(QDialog):
             self.canvas_resid, self.ax_resid = self._create_canvas_for_tab(self.tab_resid)
             self.canvas_svd, self.ax_svd = self._create_svd_canvas(self.tab_svd)
             
+            # Friendly empty-state prompt on Raw Data canvas before any file is loaded
+            if hasattr(self, 'ax_exp') and 'map' in self.ax_exp:
+                self.ax_exp['map'].text(
+                    0.5, 0.5,
+                    "No data loaded yet\n\nClick '+ Load' above, 'Load file' in '1. Data',\nor 'Load project' (.h5) in '2. Fit' to begin.",
+                    ha='center', va='center', fontsize=11, color='#64748B',
+                    transform=self.ax_exp['map'].transAxes,
+                )
+                self.canvas_exp.draw_idle()
+
             # Añadir las pestañas a la pantalla
             l.addWidget(self.tabs)
             
@@ -2044,11 +2274,144 @@ class GlobalFitPanel(QDialog):
             
             # 6. Mostramos el estado
             self.label_status.setText(f"Loaded {len(self.filenames)} Files")
+            self._refresh_dataset_bar()
             
+    # ------------------------------------------------------------------
+    # SHARED vs PER-DATASET PREPROCESSING & INITIAL GUESSES MANAGEMENT
+    # ------------------------------------------------------------------
+    def _capture_current_prep_dict(self):
+        return {
+            'bl': self.spin_bl.value(),
+            'wl_min': self.spin_wl_min.value(),
+            'wl_max': self.spin_wl_max.value(),
+            'exclude': self.line_exclude.text().strip() if hasattr(self, 'line_exclude') else '',
+            't_min': self.spin_t_min.value(),
+            't_max': self.spin_t_max.value(),
+            'bin': self.spin_bin.value(),
+            'time_bin': self.spin_time_binning.value() if hasattr(self, 'spin_time_binning') else 1,
+            'zero_neg': self.chk_zero_neg.isChecked() if hasattr(self, 'chk_zero_neg') else False,
+            'norm': self.chk_norm_data.isChecked() if hasattr(self, 'chk_norm_data') else False,
+        }
+
+    def _capture_current_guesses_dict(self):
+        return {
+            'ini': self.ini.copy() if getattr(self, 'ini', None) is not None else None,
+            'limi': self.limi.copy() if getattr(self, 'limi', None) is not None else None,
+            'lims': self.lims.copy() if getattr(self, 'lims', None) is not None else None,
+            'is_fixed': self.is_fixed.copy() if getattr(self, 'is_fixed', None) is not None else None,
+        }
+
+    def _save_dataset_settings(self, idx):
+        if idx is None or idx < 0:
+            return
+        if not hasattr(self, 'per_dataset_settings'):
+            self.per_dataset_settings = {}
+        self.per_dataset_settings[idx] = {
+            'prep': self._capture_current_prep_dict(),
+            'guesses': self._capture_current_guesses_dict(),
+        }
+
+    def _apply_prep_dict_to_ui(self, prep):
+        widgets = [self.spin_bl, self.spin_wl_min, self.spin_wl_max, self.spin_t_min, self.spin_t_max, self.spin_bin]
+        if hasattr(self, 'spin_time_binning'): widgets.append(self.spin_time_binning)
+        if hasattr(self, 'line_exclude'): widgets.append(self.line_exclude)
+        if hasattr(self, 'chk_zero_neg'): widgets.append(self.chk_zero_neg)
+        if hasattr(self, 'chk_norm_data'): widgets.append(self.chk_norm_data)
+        for w in widgets:
+            w.blockSignals(True)
+        try:
+            self.spin_bl.setValue(int(prep.get('bl', 0)))
+            self.spin_wl_min.setValue(float(prep.get('wl_min', self.spin_wl_min.value())))
+            self.spin_wl_max.setValue(float(prep.get('wl_max', self.spin_wl_max.value())))
+            if hasattr(self, 'line_exclude'):
+                self.line_exclude.setText(str(prep.get('exclude', '')))
+            self.spin_t_min.setValue(float(prep.get('t_min', self.spin_t_min.value())))
+            self.spin_t_max.setValue(float(prep.get('t_max', self.spin_t_max.value())))
+            self.spin_bin.setValue(int(prep.get('bin', 1)))
+            if hasattr(self, 'spin_time_binning'):
+                self.spin_time_binning.setValue(int(prep.get('time_bin', 1)))
+            if hasattr(self, 'chk_zero_neg'):
+                self.chk_zero_neg.setChecked(bool(prep.get('zero_neg', False)))
+            if hasattr(self, 'chk_norm_data'):
+                self.chk_norm_data.setChecked(bool(prep.get('norm', False)))
+        finally:
+            for w in widgets:
+                w.blockSignals(False)
+
+    def _restore_dataset_settings(self, idx):
+        entry = getattr(self, 'per_dataset_settings', {}).get(idx)
+        if entry is None:
+            # First time visiting this dataset in independent mode: initialize from its own bounds
+            if hasattr(self, 'datasets_raw') and 0 <= idx < len(self.datasets_raw):
+                ds = self.datasets_raw[idx]
+                prep = self._capture_current_prep_dict()
+                if len(ds.wl) > 0:
+                    prep['wl_min'] = float(np.min(ds.wl))
+                    prep['wl_max'] = float(np.max(ds.wl))
+                if len(ds.td) > 0:
+                    prep['t_min'] = float(np.min(ds.td))
+                    prep['t_max'] = float(np.max(ds.td))
+                self._apply_prep_dict_to_ui(prep)
+                self._save_dataset_settings(idx)
+            return
+
+        prep = entry.get('prep')
+        if prep is not None:
+            self._apply_prep_dict_to_ui(prep)
+
+        g = entry.get('guesses')
+        if g is not None and g.get('ini') is not None:
+            self.ini = g['ini'].copy()
+            self.limi = g['limi'].copy() if g.get('limi') is not None else None
+            self.lims = g['lims'].copy() if g.get('lims') is not None else None
+            self.is_fixed = g['is_fixed'].copy() if g.get('is_fixed') is not None else None
+
+    def _on_per_dataset_mode_toggled(self, checked):
+        if hasattr(self, 'btn_sync_all'):
+            self.btn_sync_all.setVisible(checked)
+        if checked and hasattr(self, 'datasets_raw') and self.datasets_raw:
+            # Seed every dataset with the current shared settings as its starting point
+            curr_idx = self.combo_active_dataset.currentIndex()
+            for i in range(len(self.datasets_raw)):
+                if i not in self.per_dataset_settings:
+                    self._save_dataset_settings(i)
+            self._last_active_dataset_idx = curr_idx
+            self.show_toast("Independent settings enabled: each dataset now keeps its own preprocessing & guesses.")
+        elif not checked and hasattr(self, 'datasets_raw') and self.datasets_raw:
+            # Switching back to Shared mode applies current UI settings to all datasets
+            self._preview_data_processing()
+            self.show_toast("Shared settings enabled: preprocessing & guesses apply to all datasets.")
+
+    def copy_settings_to_all_datasets(self):
+        """Copies the active dataset's preprocessing and initial guesses to every loaded dataset."""
+        if not getattr(self, 'datasets_raw', None):
+            return
+        curr_idx = self.combo_active_dataset.currentIndex()
+        snap_prep = self._capture_current_prep_dict()
+        snap_guesses = self._capture_current_guesses_dict()
+        for i in range(len(self.datasets_raw)):
+            self.per_dataset_settings[i] = {
+                'prep': dict(snap_prep),
+                'guesses': {
+                    k: (v.copy() if v is not None else None)
+                    for k, v in snap_guesses.items()
+                },
+            }
+        self._preview_data_processing()
+        self.show_toast(f"Copied settings from dataset #{curr_idx + 1} to all {len(self.datasets_raw)} datasets.")
+
     def _on_active_dataset_changed(self, index):
         """Cambia dinámicamente el dataset visible leyendo de los objetos y restaura ajustes si existen."""
         if index < 0 or index >= len(self.datasets_raw):
             return
+
+        # In Independent mode: save outgoing dataset's settings and restore incoming dataset's settings
+        if getattr(self, 'chk_per_dataset_settings', None) and self.chk_per_dataset_settings.isChecked():
+            old_idx = getattr(self, '_last_active_dataset_idx', -1)
+            if old_idx >= 0 and old_idx != index and old_idx < len(self.datasets_raw):
+                self._save_dataset_settings(old_idx)
+            self._restore_dataset_settings(index)
+        self._last_active_dataset_idx = index
             
         ds_raw = self.datasets_raw[index]
         self.data_raw = ds_raw.data
@@ -2109,25 +2472,19 @@ class GlobalFitPanel(QDialog):
                 self.btn_export_pdf.setEnabled(True)
         else:
             self._clear_fit_plots()
+
+        self._refresh_dataset_bar()
             
-    def remove_active_dataset(self):
-        """Borra de forma segura el dataset (objeto) activo de la memoria."""
+    def remove_active_dataset(self, target_idx=None):
+        """Borra de forma segura el dataset seleccionado (o el activo) de la memoria."""
         if not getattr(self, 'datasets_raw', None):
             return
 
-        idx = self.combo_active_dataset.currentIndex()
+        idx = self.combo_active_dataset.currentIndex() if (target_idx is None or isinstance(target_idx, bool)) else int(target_idx)
         if idx < 0 or idx >= len(self.datasets_raw):
             return
 
         filename = self.filenames[idx] if idx < len(self.filenames) else f"Dataset {idx+1}"
-        reply = QMessageBox.question(
-            self, 'Remove Dataset',
-            f"Are you sure you want to remove the dataset:\n\n'{filename}'?",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No
-        )
-
-        if reply != QMessageBox.Yes:
-            return
 
         # 1. Eliminar de todas las colecciones de datos internas
         if hasattr(self, 'datasets_pure_raw') and len(self.datasets_pure_raw) > idx:
@@ -2171,17 +2528,30 @@ class GlobalFitPanel(QDialog):
             if idx in self.batch_fit_results:
                 del self.batch_fit_results[idx]
 
+        # Re-index per_dataset_settings cleanly after deletion
+        if hasattr(self, 'per_dataset_settings') and self.per_dataset_settings:
+            new_settings = {}
+            for k, v in self.per_dataset_settings.items():
+                if k < idx:
+                    new_settings[k] = v
+                elif k > idx:
+                    new_settings[k - 1] = v
+            self.per_dataset_settings = new_settings
+            self._last_active_dataset_idx = self.combo_active_dataset.currentIndex()
+
         # 3. Limpiar siempre los gráficos y resultados del fit anterior
         self._clear_fit_plots()
 
         if len(self.datasets_raw) > 0:
             self.label_status.setText(f"Loaded {len(self.filenames)} Files")
+            self._refresh_dataset_bar()
             new_idx = max(0, min(idx, len(self.datasets_raw) - 1))
             self.combo_active_dataset.setCurrentIndex(new_idx)
             self._on_active_dataset_changed(new_idx)
             
         else:
             self.label_status.setText("No data loaded")
+            self._refresh_dataset_bar()
             self.datasets_pure_raw = []
             self.datasets_raw = []
             self.datasets_proc = []
@@ -2411,6 +2781,12 @@ class GlobalFitPanel(QDialog):
 
         self.datasets_proc = []
 
+        is_indep_settings = getattr(self, 'chk_per_dataset_settings', None) and self.chk_per_dataset_settings.isChecked()
+        active_idx = self.combo_active_dataset.currentIndex() if hasattr(self, 'combo_active_dataset') else 0
+        current_prep = self._capture_current_prep_dict()
+        if is_indep_settings and 0 <= active_idx < len(raw_list):
+            self._save_dataset_settings(active_idx)
+
         for idx in range(len(raw_list)):
             QApplication.processEvents()
             if getattr(self, '_abort_fit', False):
@@ -2419,28 +2795,33 @@ class GlobalFitPanel(QDialog):
             
             ds = raw_list[idx].copy() # Clonamos el original para no alterarlo
 
+            # Select either this dataset's independent prep or the shared UI prep
+            if is_indep_settings and idx in getattr(self, 'per_dataset_settings', {}):
+                p = self.per_dataset_settings[idx].get('prep', current_prep)
+            else:
+                p = current_prep
+
             # Aplicar correcciones
-            ds.apply_baseline_correction(self.spin_bl.value())
+            ds.apply_baseline_correction(p['bl'])
             
-            w_min, w_max = self.spin_wl_min.value(), self.spin_wl_max.value()
+            w_min, w_max = p['wl_min'], p['wl_max']
             ds.crop_wavelength(min(w_min, w_max), max(w_min, w_max))
             
-            if hasattr(self, 'line_exclude'):
-                ds.exclude_wavelength_ranges(self.line_exclude.text().strip())
+            if p.get('exclude'):
+                ds.exclude_wavelength_ranges(p['exclude'])
                 
-            t_min, t_max = self.spin_t_min.value(), self.spin_t_max.value()
+            t_min, t_max = p['t_min'], p['t_max']
             ds.crop_time(min(t_min, t_max), max(t_min, t_max))
             
-            if hasattr(self, 'chk_zero_neg') and self.chk_zero_neg.isChecked():
+            if p.get('zero_neg'):
                 ds.zero_negative_times()
                 
-            ds.apply_binning(self.spin_bin.value())
+            ds.apply_binning(p['bin'])
             
-            if hasattr(self, 'spin_time_binning'):
-                ds.apply_time_binning(self.spin_time_binning.value())
+            if p.get('time_bin', 1) > 1:
+                ds.apply_time_binning(p['time_bin'])
 
-                
-            if hasattr(self, 'chk_norm_data') and self.chk_norm_data.isChecked():
+            if p.get('norm'):
                 ds.normalize()
 
             self.datasets_proc.append(ds)
@@ -3393,7 +3774,7 @@ class GlobalFitPanel(QDialog):
                 
         btn_load_fit.clicked.connect(load_fit_in_place)
         
-        btn_ok = QPushButton("Save & Close")
+        btn_ok = QPushButton("Save && Close")
         btn_ok.clicked.connect(dlg.accept)
         
         btns.addWidget(btn_reset)
@@ -3413,6 +3794,8 @@ class GlobalFitPanel(QDialog):
                     self.is_fixed[i] = (table.item(i, 4).checkState() == Qt.Checked)
                 except ValueError:
                     pass
+            if getattr(self, 'chk_per_dataset_settings', None) and self.chk_per_dataset_settings.isChecked():
+                self._save_dataset_settings(self.combo_active_dataset.currentIndex())
                 
     def _run_least_squares_with_progress(self):
         """Lanza el hilo de ajuste conectando los datos de la GUI con el motor independiente."""
@@ -3611,6 +3994,7 @@ class GlobalFitPanel(QDialog):
         self._update_resid_canvas()
         self.btn_show_das.setEnabled(True)
         self.btn_export_pdf.setEnabled(True)
+        self._refresh_dataset_bar()
 
         # 6. Cachear resultados de este dataset para navegación fluida
         curr_idx = self.combo_active_dataset.currentIndex()
@@ -3959,8 +4343,8 @@ class GlobalFitPanel(QDialog):
         t_unit = self._get_active_time_unit()
 
         def _add_footer(fig):
-            """Pie de página discreto: SPARK v2.0.0, nombre de archivo, fecha y nº de página."""
-            fig.text(0.03, 0.018, f"SPARK v2.0.0  |  {base_name}", fontsize=8, color='#8A8A8A', ha='left')
+            """Pie de página discreto: SPARK v2.1.0, nombre de archivo, fecha y nº de página."""
+            fig.text(0.03, 0.018, f"SPARK v2.1.0  |  {base_name}", fontsize=8, color='#8A8A8A', ha='left')
             fig.text(0.97, 0.018, f"Page {page_state['n']} / {total_pages}", fontsize=8, color='#8A8A8A', ha='right')
             fig.text(0.50, 0.018, datetime.datetime.now().strftime('%Y-%m-%d'),
                      fontsize=8, color='#8A8A8A', ha='center')
@@ -3980,7 +4364,7 @@ class GlobalFitPanel(QDialog):
                                                facecolor=HEADER_BLUE, edgecolor='none', zorder=0))
                     fig1.text(0.5, 0.966, "SPARK — Global Fit Analysis Report",
                               ha='center', va='center', fontsize=18.5, fontweight='bold', color='white')
-                    fig1.text(0.5, 0.933, "Spectroscopy Pump-probe Analysis and Research Kit  (v2.0.0)",
+                    fig1.text(0.5, 0.933, "Spectroscopy Pump-probe Analysis and Research Kit  (v2.1.0)",
                               ha='center', va='center', fontsize=9.5, color='#CBD5E1')
 
                     fig1.text(0.5, 0.888, f"Dataset:  {base_name}", ha='center', fontsize=12.5, fontweight='bold', color='#222222')

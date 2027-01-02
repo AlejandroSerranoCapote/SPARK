@@ -237,7 +237,8 @@ class FLUPSAnalyzer(QMainWindow):
         self._last_clean_count = 0
 
         # --- UI Widgets ---
-        self.btn_load = QPushButton("Load CSV")
+        self.btn_load = QPushButton("Load")
+        self.btn_load.setToolTip("Load spectroscopy data (.ufs, .csv, .txt, .dat)")
         self.btn_load.setObjectName("BtnGreen")
         self.btn_load.clicked.connect(self.load_file)
 

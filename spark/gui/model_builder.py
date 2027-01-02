@@ -340,7 +340,22 @@ class ModelBuilderDialog(QDialog):
         
     def initUI(self):
         main_layout = QVBoxLayout(self)
-        
+
+        # Quick-Start 3-step guide banner
+        lbl_guide = QLabel(
+            "<b>Quick Start:</b> &nbsp; "
+            "<span style='color:#1B2A4A;'><b>1.</b> Draw states in Visual Mode or pick a Preset in Equation Editor</span> &nbsp;→&nbsp; "
+            "<span style='color:#0078D7;'><b>2.</b> Preview LaTeX & Simulated Curves</span> &nbsp;→&nbsp; "
+            "<span style='color:#059669;'><b>3.</b> Click <b>Compile and Apply Model</b></span>"
+        )
+        lbl_guide.setWordWrap(True)
+        lbl_guide.setTextFormat(Qt.RichText)
+        lbl_guide.setStyleSheet(
+            "background-color: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 5px; "
+            "padding: 6px 10px; font-size: 9pt;"
+        )
+        main_layout.addWidget(lbl_guide)
+
         self.tabs = QTabWidget()
         self.tab_visual = QWidget()
         self.tab_script = QWidget()
@@ -507,17 +522,69 @@ class ModelBuilderDialog(QDialog):
         
         # --- BOTONES GLOBALES ---
         actions_layout = QHBoxLayout()
+        self.btn_preview_curves = QPushButton("Preview Kinetics Curves")
+        self.btn_preview_curves.setToolTip("Simulate and plot each state's population c_i(t) with default parameters before fitting.")
+        self.btn_preview_curves.setStyleSheet("background-color: #3C5488; color: white; font-weight: bold; padding: 8px;")
+        self.btn_preview_curves.clicked.connect(self.preview_simulated_curves)
+
         self.btn_compile = QPushButton("Compile and Apply Model")
         self.btn_compile.setStyleSheet("background-color: #28A745; color: white; font-weight: bold; padding: 8px;")
         self.btn_compile.clicked.connect(self.accept)
         self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.clicked.connect(self.reject)
         
-        actions_layout.addWidget(self.btn_compile)
+        actions_layout.addWidget(self.btn_preview_curves)
+        actions_layout.addWidget(self.btn_compile, stretch=1)
         actions_layout.addWidget(self.btn_cancel)
         main_layout.addLayout(actions_layout)
 
         self.on_selection_changed()
+
+    def preview_simulated_curves(self):
+        """Compiles the current model and displays a live simulation of state populations c_i(t)."""
+        model = self.get_compiled_model(silent=False)
+        if model is None:
+            return
+        try:
+            p_ini, _, _ = model.get_default_guesses_and_bounds()
+            td = np.unique(np.concatenate([np.linspace(-1.0, 2.0, 60), np.geomspace(2.0, 500.0, 80)]))
+            C = model.get_concentration_matrix(p_ini, td, w=0.15, t0=0.0, use_art=False)
+
+            dlg = QDialog(self)
+            dlg.setWindowTitle("Simulated State Populations Preview (Default Parameters)")
+            dlg.resize(680, 440)
+            v = QVBoxLayout(dlg)
+
+            fig = Figure(figsize=(6.5, 4.0), facecolor='white')
+            canvas = FigureCanvas(fig)
+            ax = fig.add_subplot(111)
+            colors = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b']
+            dark_set = set(getattr(model, 'dark_states', []))
+
+            for k, state_name in enumerate(model.states):
+                if state_name in dark_set:
+                    ax.plot(td, C[:, k], '--', color='#94A3B8', lw=1.5, label=f"{state_name} (Dark — zero SAS)")
+                else:
+                    ax.plot(td, C[:, k], '-', color=colors[k % len(colors)], lw=2.0, label=state_name)
+
+            ax.set_xscale('symlog', linthresh=1.0)
+            ax.set_xlabel("Delay Time (a.u. / ps, symlog)")
+            ax.set_ylabel("Normalized Population c(t)")
+            solver_tag = "Linear Matrix" if getattr(model, 'is_linear', True) else "Non-Linear ODE (BDF)"
+            p_summary = ", ".join(f"{lbl}={val:.3g}" for lbl, val in zip(model.param_labels, p_ini))
+            ax.set_title(f"{solver_tag}  |  Defaults: {p_summary}", fontsize=9.5, fontweight='bold')
+            ax.axhline(0, color='k', ls=':', lw=0.8, alpha=0.5)
+            ax.grid(True, which='both', ls=':', alpha=0.35)
+            ax.legend(frameon=True, fontsize=9)
+            fig.tight_layout()
+
+            v.addWidget(canvas)
+            btn_close = QPushButton("Close Preview")
+            btn_close.clicked.connect(dlg.accept)
+            v.addWidget(btn_close)
+            dlg.exec_()
+        except Exception as e:
+            QMessageBox.critical(self, "Simulation Error", f"Could not simulate preview curves:\n{e}")
 
     def on_selection_changed(self):
         items = self.canvas.scene.selectedItems()
